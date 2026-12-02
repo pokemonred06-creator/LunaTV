@@ -14,3 +14,14 @@ test-results
 playwright-report
 .pnpm-store
 apps
+output
+deployment
+coverage
+cache
+dist
+build
+*.tar.gz
+.playwright-cli
+.serena
+docker-compose.yml
+proxy_bin

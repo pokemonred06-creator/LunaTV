@@ -1,12 +1,12 @@
 # 1. Build Go Proxy
-FROM golang:alpine AS go-builder
+FROM golang:1.27.4-alpine3.24@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-builder
 WORKDIR /go-app
 COPY scripts/proxy/go.mod .
 COPY scripts/proxy/server.go .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /goproxy ./server.go
 
 # 2. Final Runner (Clean Base)
-FROM node:20-alpine
+FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 WORKDIR /app
 
 # Enable standard library compatibility

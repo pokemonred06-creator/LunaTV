@@ -1,5 +1,29 @@
 # Synology deployment
 
+## Build the current release from source
+
+Synology uses the `short-drama` target. It builds the LunaTV web application,
+Go proxy, and pinned Hongguo core from source. The default target builds
+LunaTV without the bundled core.
+
+```sh
+docker build --target short-drama --platform linux/amd64 -t lunatv:release .
+```
+
+The runtime pins Node.js 26.14.0 on Alpine 3.24 and retains FFmpeg for the
+existing media routes. It copies the traced Next.js runtime, static assets and
+compiled binaries into a fresh runtime stage. This replaces the historical
+method of copying new application files on top of a prior release image.
+
+The December 2 source integration incorporates the verified EightMovie,
+Hongguo, fullscreen swipe, episode handoff, touch scrolling and login changes.
+Dependency verification uses the frozen pnpm lockfile, strict peer checks,
+TypeScript, lint, Jest, the Go suite, production build, and npm production audit.
+Video.js 8 and TypeScript 6 remain within their plugins' supported peer ranges,
+and ESLint 9 remains compatible with the React and Next lint plugins.
+
+## Legacy `lunatv:custom` workflow
+
 Run `bash deploy.sh` from the repository root after `pnpm typecheck`,
 `pnpm lint:web`, and `pnpm test --runInBand` pass. Docker Desktop must be
 running. The script builds the current working tree, including uncommitted
