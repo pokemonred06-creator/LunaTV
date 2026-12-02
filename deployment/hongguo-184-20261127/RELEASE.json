@@ -1,0 +1,159 @@
+{
+  "status": "DEPLOYED_HONGGUO_184",
+  "at": "2026-11-27T07:40:05.951010+00:00",
+  "tag": "lunatv:hongguo-184-20261127",
+  "image": "sha256:f55dee5e19573c1fa2991cf4ff4eb611cde735f9d2eb5fcd5156d220596bdcee",
+  "rollbackImage": "sha256:d70dc728752b3755c1d9555e1ef485dcdc4c6905d03e6ff829f70e0a1e54b6f9",
+  "originalReference": "lunatv:hongguo-182-20261126",
+  "coreVersion": "v0.2.184",
+  "coreCommit": "cf20ca6f32c88108ada1e1588e53ec704b0604b1",
+  "coreSha256": "175c7f0f2c70fc95c0645174929671133355e233d238c17adab655bef3313fd6",
+  "unchangedParentLayers": 124,
+  "backupBytes": 8329030,
+  "successfulChecks": 3,
+  "restartCount": 0,
+  "public": {
+    "login": 200,
+    "unauthenticatedDetail": 401
+  },
+  "lan": {
+    "login": 200,
+    "unauthenticatedDetail": 401
+  },
+  "publicCatalog": {
+    "allPassed": true,
+    "rows": [
+      {
+        "series": "7694653385668037657",
+        "status": 200,
+        "count": 86,
+        "testedMinimum": 86
+      },
+      {
+        "series": "7704577081954274328",
+        "status": 200,
+        "count": 71,
+        "testedMinimum": 71
+      }
+    ]
+  },
+  "publicPlayback": [
+    {
+      "check": "playback-proof",
+      "mode": "luna",
+      "case": "failed_ep2",
+      "episode": 2,
+      "status": 206,
+      "type": "video/mp4",
+      "range": "bytes 0-7415324/7415325",
+      "sampleBytes": 7415325,
+      "sampleComplete": true,
+      "codec": "hevc",
+      "width": 720,
+      "height": 1280,
+      "decodedFrames": 3,
+      "decoderExit": 0,
+      "browserDecoded": false,
+      "errorCode": null
+    },
+    {
+      "check": "playback-proof",
+      "mode": "luna",
+      "case": "failed_ep3",
+      "episode": 3,
+      "status": 206,
+      "type": "video/mp4",
+      "range": "bytes 0-11857705/11857706",
+      "sampleBytes": 11857706,
+      "sampleComplete": true,
+      "codec": "hevc",
+      "width": 1080,
+      "height": 1920,
+      "decodedFrames": 3,
+      "decoderExit": 0,
+      "browserDecoded": false,
+      "errorCode": null
+    },
+    {
+      "check": "playback-proof",
+      "mode": "luna",
+      "case": "working_control",
+      "episode": 1,
+      "status": 206,
+      "type": "video/mp4",
+      "range": "bytes 0-5148994/5148995",
+      "sampleBytes": 5148995,
+      "sampleComplete": true,
+      "codec": "hevc",
+      "width": 720,
+      "height": 1280,
+      "decodedFrames": 3,
+      "decoderExit": 0,
+      "browserDecoded": false,
+      "errorCode": null
+    },
+    {
+      "check": "playback-proof",
+      "mode": "luna",
+      "case": "later_ep4",
+      "episode": 4,
+      "status": 206,
+      "type": "video/mp4",
+      "range": "bytes 0-6697445/6697446",
+      "sampleBytes": 6697446,
+      "sampleComplete": true,
+      "codec": "hevc",
+      "width": 1080,
+      "height": 1924,
+      "decodedFrames": 3,
+      "decoderExit": 0,
+      "browserDecoded": false,
+      "errorCode": null
+    },
+    {
+      "check": "playback-proof",
+      "mode": "luna",
+      "case": "later_ep5",
+      "episode": 5,
+      "status": 206,
+      "type": "video/mp4",
+      "range": "bytes 0-5274410/5274411",
+      "sampleBytes": 5274411,
+      "sampleComplete": true,
+      "codec": "hevc",
+      "width": 720,
+      "height": 1280,
+      "decodedFrames": 3,
+      "decoderExit": 0,
+      "browserDecoded": false,
+      "errorCode": null
+    },
+    {
+      "check": "playback-negative-checks",
+      "mode": "luna",
+      "unauthenticated": 401,
+      "unauthenticatedHead": 401,
+      "invalidID": 400,
+      "invalidRange": 416,
+      "nonMemberVID": 404,
+      "errorCode": null
+    },
+    {
+      "check": "playback-proof-summary",
+      "mode": "luna",
+      "expectedCases": 5,
+      "passedCases": 5,
+      "allPassed": true,
+      "decodedMinimumFrames": 3,
+      "browserDecoded": false,
+      "errorCode": null
+    }
+  ],
+  "inventory": {
+    "authorized_configuration_changes": [
+      "lunatv"
+    ],
+    "independent_runtime_changes": [],
+    "all_unrelated_runtime_states_unchanged": true
+  }
+}

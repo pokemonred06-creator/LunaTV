@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { useLanguage } from './LanguageProvider';
+import ShortDramaIcon from './ShortDramaIcon';
 
 interface MobileBottomNavProps {
   /**
@@ -38,6 +39,11 @@ const MobileBottomNav = ({
       icon: Tv,
       label: '剧集',
       href: '/douban?type=tv',
+    },
+    {
+      icon: ShortDramaIcon,
+      label: '短劇',
+      href: '/short-drama',
     },
     {
       icon: Cat,
@@ -86,11 +92,14 @@ const MobileBottomNav = ({
 
   return (
     <nav
+      data-mobile-bottom-nav='true'
       className={`${forced ? 'block' : 'md:hidden'} fixed left-0 right-0 z-600 bg-white/60 backdrop-blur-2xl border-t border-slate-200/40 overflow-hidden dark:bg-slate-950/65 dark:border-slate-800/40 isolation-isolate shadow-[0_-4px_24px_rgba(0,0,0,0.03)]`}
       style={{
         /* 紧贴视口底部，同时在内部留出安全区高度 */
         bottom: 0,
-        paddingBottom: 'env(safe-area-inset-bottom)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
         minHeight: 'calc(3.5rem + env(safe-area-inset-bottom))',
         touchAction: 'manipulation', // Allow all valid panning but optimize tap speed
         userSelect: 'none', // Prevent text selection
@@ -135,7 +144,7 @@ const MobileBottomNav = ({
                       : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  {convert(item.label)}
+                  {item.href === '/short-drama' ? item.label : convert(item.label)}
                 </span>
               </Link>
             </li>

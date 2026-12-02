@@ -21,6 +21,7 @@ const MobileHeader = ({
   return (
     <header
       className={`${forced ? 'block' : 'md:hidden'} fixed top-0 left-0 right-0 z-999 w-full bg-white/60 dark:bg-slate-950/65 backdrop-blur-2xl border-b border-slate-200/40 dark:border-slate-800/40 shadow-xs`}
+      style={{paddingTop:'env(safe-area-inset-top, 0px)',paddingLeft:'env(safe-area-inset-left, 0px)',paddingRight:'env(safe-area-inset-right, 0px)'}}
     >
       <div className='h-12 flex items-center justify-between px-4'>
         {/* 左侧：搜索按钮、返回按钮和设置按钮 */}
@@ -56,7 +57,7 @@ const MobileHeader = ({
       </div>
 
       {/* 中间：Logo（绝对居中） */}
-      <div className='absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'>
+      <div className='absolute left-1/2 -translate-x-1/2 -translate-y-1/2' style={{top:'calc(24px + env(safe-area-inset-top, 0px))'}}>
         <Link
           href='/'
           className='flex items-center gap-1.5 select-none hover:opacity-90 transition-opacity'

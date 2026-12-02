@@ -52,6 +52,8 @@ test('aborts a stalled response body after the upstream deadline', async () => {
     1,
     'timeout',
     [],
+    undefined,
+    undefined,
   );
   expect(jest.getTimerCount()).toBe(0);
 });
@@ -76,4 +78,37 @@ test('already cancelled searches skip cache and network work', async () => {
   ).resolves.toEqual([]);
   expect(getCachedSearchPage).not.toHaveBeenCalled();
   expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('recognizes verified 优质 short-drama categories even without a type label', async () => {
+  const youzhi = {
+    key: 'youzhi',
+    name: '优质资源',
+    api: 'https://api.yzzy-api.com/inc/apijson.php',
+  };
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      list: [117, '97', 94].map((type_id, i) => ({
+        type_id,
+        vod_id: i + 1,
+        vod_name: 'Sample',
+        vod_play_url: '第1集$https://media.example/1.m3u8',
+      })),
+    }),
+  }));
+  expect(
+    (await searchFromApi(youzhi, 'Sample')).map((x) => x.is_short_drama),
+  ).toEqual([true, true, undefined]);
+  expect(getCachedSearchPage).toHaveBeenCalledWith(
+    'youzhi',
+    'Sample',
+    1,
+    'youzhi-v1',
+  );
+  expect(
+    (await searchFromApi(site, 'Sample')).every(
+      (x) => x.is_short_drama === undefined,
+    ),
+  ).toBe(true);
 });

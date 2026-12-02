@@ -89,6 +89,28 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   const [activeTab, setActiveTab] = useState<'episodes' | 'sources'>(
     totalEpisodes > 1 ? 'episodes' : 'sources',
   );
+  const previousSourceRef = useRef({ source: currentSource, id: currentId });
+  const restoreEpisodesRef = useRef(totalEpisodes <= 1);
+
+  useEffect(() => {
+    const sourceChanged =
+      previousSourceRef.current.source !== currentSource ||
+      previousSourceRef.current.id !== currentId;
+    previousSourceRef.current = { source: currentSource, id: currentId };
+
+    if (totalEpisodes <= 1) {
+      // A combined video has no episode picker. Remember automatic fallback,
+      // but not a source-tab choice made intentionally on this same drama.
+      if (sourceChanged || activeTab === 'episodes')
+        restoreEpisodesRef.current = true;
+      setActiveTab('sources');
+    } else if (sourceChanged || restoreEpisodesRef.current) {
+      // Detail hydration can replace a one-episode search summary without
+      // changing source/id; restore episodes for that transition as well.
+      restoreEpisodesRef.current = false;
+      setActiveTab('episodes');
+    }
+  }, [activeTab, currentSource, currentId, totalEpisodes]);
 
   // --- 2. Memoized Sorted Sources ---
   const sortedSources = useMemo(() => {
@@ -338,9 +360,11 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
   return (
     <div className='md:ml-2 px-4 py-0 h-full rounded-xl bg-black/10 dark:bg-white/5 flex flex-col border border-white/0 dark:border-white/30 overflow-hidden relative'>
       {/* Tabs */}
-      <div className='flex mb-1 -mx-6 shrink-0'>
+      <div role='group' aria-label='播放選擇' className='flex mb-1 -mx-6 shrink-0'>
         {totalEpisodes > 1 && (
-          <div
+          <button
+            type='button'
+            aria-pressed={activeTab === 'episodes'}
             onClick={() => setActiveTab('episodes')}
             className={`flex-1 py-3 px-6 text-center cursor-pointer transition-all duration-200 font-medium select-none
               ${
@@ -350,9 +374,11 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
               }`}
           >
             选集
-          </div>
+          </button>
         )}
-        <div
+        <button
+          type='button'
+          aria-pressed={activeTab === 'sources'}
           onClick={() => setActiveTab('sources')}
           className={`flex-1 py-3 px-6 text-center cursor-pointer transition-all duration-200 font-medium select-none
             ${
@@ -362,11 +388,11 @@ const EpisodeSelector: React.FC<EpisodeSelectorProps> = ({
             }`}
         >
           换源
-        </div>
+        </button>
       </div>
 
       {/* Episode List Tab */}
-      {activeTab === 'episodes' && (
+      {activeTab === 'episodes' && totalEpisodes > 1 && (
         <>
           {/* Categories */}
           <div className='flex items-center gap-4 mb-4 border-b border-gray-300 dark:border-gray-700 -mx-6 px-6 shrink-0'>

@@ -1,0 +1,29 @@
+diff --git a/src/lib/hongguo.ts b/src/lib/hongguo.ts
+--- a/src/lib/hongguo.ts
++++ b/src/lib/hongguo.ts
+@@ -369,3 +369,3 @@
+   if (!validHongguoId(seriesId) || !validHongguoId(vid)) throw new HongguoError('無效的短劇集數', 400);
+-  const params = new URLSearchParams({ series_id: seriesId, vid, quality: 'BEST', codec_mode: 'standard', mode: 'range' });
++  const params = new URLSearchParams({ series_id: seriesId, vid, quality: 'AUTO', codec_mode: 'standard', mode: 'range' });
+   const data = await coreJSON<{ path: string }>(`/api/v1/play/info?${params}`, signal, 100_000);
+diff --git a/src/lib/__tests__/hongguo-backend.test.js b/src/lib/__tests__/hongguo-backend.test.js
+--- a/src/lib/__tests__/hongguo-backend.test.js
++++ b/src/lib/__tests__/hongguo-backend.test.js
+@@ -203,3 +203,3 @@
+   const url = new URL(global.fetch.mock.calls[0][0]);
+-  expect(Object.fromEntries(url.searchParams)).toEqual({ series_id: seriesId, vid, codec_mode: 'standard', mode: 'range', quality: 'BEST' });
++  expect(Object.fromEntries(url.searchParams)).toEqual({ series_id: seriesId, vid, codec_mode: 'standard', mode: 'range', quality: 'AUTO' });
+ });
+diff --git a/src/lib/__tests__/hongguo-episode-parity.test.js b/src/lib/__tests__/hongguo-episode-parity.test.js
+--- a/src/lib/__tests__/hongguo-episode-parity.test.js
++++ b/src/lib/__tests__/hongguo-episode-parity.test.js
+@@ -81,3 +81,3 @@
+   expect(Object.fromEntries(url.searchParams)).toEqual({
+-    series_id: series, vid: videos[3], codec_mode: 'standard', mode: 'range', quality: 'BEST',
++    series_id: series, vid: videos[3], codec_mode: 'standard', mode: 'range', quality: 'AUTO',
+   });
+@@ -99,3 +99,3 @@
+   expect(Object.fromEntries(url.searchParams)).toEqual({
+-    series_id: series, vid: videos[3], codec_mode: 'standard', mode: 'range', quality: 'BEST',
++    series_id: series, vid: videos[3], codec_mode: 'standard', mode: 'range', quality: 'AUTO',
+   });

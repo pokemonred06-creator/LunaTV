@@ -22,8 +22,16 @@ import {
   saveSkipConfig,
   subscribeToDataUpdates,
 } from '@/lib/db.client';
+import { getMobilePortraitFrameStyle, getVideoOrientation } from '@/lib/player-fullscreen';
+import {
+  hydratePlayerSource,
+  mergePlayerSourceDetails,
+} from '@/lib/player-source-detail';
 import { SearchResult } from '@/lib/types';
+import { useMobileUi } from '@/lib/use-mobile-ui';
+import { usePlayerInlineHeight } from '@/lib/use-player-inline-height';
 import { getVideoResolutionFromM3u8, processImageUrl } from '@/lib/utils';
+import { prepareHongguoEpisode, probeVodEpisode } from '@/lib/vod-episode-probe';
 import { getVodProxyUrl } from '@/lib/vod-playback';
 
 import EpisodeSelector from '@/components/EpisodeSelector';
@@ -31,6 +39,9 @@ import { useLanguage } from '@/components/LanguageProvider';
 import PageLayout from '@/components/PageLayout';
 import { ScrollableDescription } from '@/components/ScrollableDescription';
 import { useSeasonalEffects } from '@/components/SeasonalEffectsProvider';
+import ShortDramaSeasonSelector, {
+  ShortDramaSeasonContext,
+} from '@/components/ShortDramaSeasonSelector';
 
 const VideoJsPlayer = dynamic(() => import('@/components/VideoJsPlayer'), {
   ssr: false,
@@ -220,6 +231,24 @@ function PlayPageClient() {
   );
   const [currentEpisodeIndex, setCurrentEpisodeIndex] = useState(0);
   const [videoUrl, setVideoUrl] = useState('');
+  const mobileUi = useMobileUi();
+  const [videoDimensions, setVideoDimensions] = useState({ width: 0, height: 0, url: '' });
+  const handleVideoDimensionsChange = useCallback((width: number, height: number, url: string) => {
+    setVideoDimensions((previous) => previous.width === width && previous.height === height && previous.url === url
+      ? previous : { width, height, url });
+  }, []);
+  const portraitFrameRef = useRef<HTMLDivElement>(null);
+  const portraitInlineHeight = usePlayerInlineHeight(
+    portraitFrameRef,
+    mobileUi && videoDimensions.url === videoUrl && getVideoOrientation(videoDimensions.width, videoDimensions.height) === 'portrait',
+    videoUrl,
+  );
+  const portraitFrameStyle = videoDimensions.url === videoUrl
+    ? getMobilePortraitFrameStyle(videoDimensions.width, videoDimensions.height, mobileUi, portraitInlineHeight)
+    : undefined;
+  const [episodeError, setEpisodeError] = useState<string | null>(null);
+  const [episodeRetry, setEpisodeRetry] = useState(0);
+  const activeVideoUrlRef = useRef('');
 
   // --- Refs ---
   const needPreferRef = useRef(needPrefer);
@@ -229,11 +258,15 @@ function PlayPageClient() {
   const videoYearRef = useRef(videoYear);
   const detailRef = useRef<SearchResult | null>(detail);
   const currentEpisodeIndexRef = useRef(currentEpisodeIndex);
+  const episodeIntentRef = useRef(0);
   const searchTitleRef = useRef(searchTitle);
 
   // Fetch deduplication refs
   const lastInitKeyRef = useRef<string>('');
   const initAbortRef = useRef<AbortController | null>(null);
+  const sourceSwitchAbortRef = useRef<AbortController | null>(null);
+  const sourceDetailsRef = useRef(new Map<string, SearchResult>());
+  const historyGenerationRef = useRef(0);
 
   // 核心播放器 Ref
   const playerRef = useRef<Player | null>(null);
@@ -265,11 +298,27 @@ function PlayPageClient() {
   const [isEpisodeSelectorCollapsed, setIsEpisodeSelectorCollapsed] =
     useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(true);
+  const [officialSeasonContext, setOfficialSeasonContext] =
+    useState<ShortDramaSeasonContext | null>(null);
   const [videoLoadingStage, setVideoLoadingStage] = useState<
     'initing' | 'sourceChanging'
   >('initing');
 
   const totalEpisodes = detail?.episodes?.length || 0;
+  const canStartFromLoadingMask = videoLoadingStage === 'initing' && !!videoUrl;
+
+  useEffect(() => {
+    if (detail?.source === 'hongguo') {
+      setOfficialSeasonContext({
+        id: detail.id,
+        title: detail.title,
+        season_index: detail.season_index,
+        is_multi_season: detail.is_multi_season,
+      });
+    }
+  }, [detail]);
+
+  useEffect(() => () => sourceSwitchAbortRef.current?.abort(), []);
 
   // --- Effects: 状态同步 ---
   useEffect(() => {
@@ -456,6 +505,8 @@ function PlayPageClient() {
 
   // --- Effects: 更新播放地址 ---
   useEffect(() => {
+    setEpisodeError(null);
+    activeVideoUrlRef.current = '';
     if (
       !detail ||
       !detail.episodes ||
@@ -468,10 +519,30 @@ function PlayPageClient() {
       detail.episodes[currentEpisodeIndex] || '',
       detail.source,
     );
-    if (newUrl !== videoUrl) {
-      setVideoUrl(newUrl);
+    if (detail.source !== 'hongguo') {
+      activeVideoUrlRef.current = newUrl;
+      if (newUrl !== videoUrl) setVideoUrl(newUrl);
+      return;
     }
-  }, [detail, currentEpisodeIndex]);
+    // Prepare the selected official episode with a cancellable, bounded request.
+    // Do not hide the episode/source controls or cache a temporary failure.
+    const controller = new AbortController();
+    setVideoUrl('');
+    setIsVideoLoading(true);
+    void prepareHongguoEpisode(newUrl, controller.signal).then(() => {
+      if (!controller.signal.aborted) {
+        activeVideoUrlRef.current = newUrl;
+        setEpisodeError(null);
+        setIsVideoLoading(true);
+        setVideoUrl(newUrl);
+      }
+    }).catch((failure: Error) => {
+      if (controller.signal.aborted) return;
+      setEpisodeError(failure.message);
+      setIsVideoLoading(false);
+    });
+    return () => controller.abort();
+  }, [detail, currentEpisodeIndex, episodeRetry]);
 
   // --- Effect: Sync Background for Seasonal Effects ---
   useEffect(() => {
@@ -845,6 +916,9 @@ function PlayPageClient() {
     if (lastInitKeyRef.current === initKey) return;
     lastInitKeyRef.current = initKey;
 
+    sourceSwitchAbortRef.current?.abort();
+    sourceDetailsRef.current.clear();
+    setOfficialSeasonContext(null);
     initAbortRef.current?.abort();
     const ac = new AbortController();
     initAbortRef.current = ac;
@@ -866,8 +940,12 @@ function PlayPageClient() {
             ? result.year.toLowerCase() === snap.videoYear.toLowerCase()
             : true),
       );
-      setAvailableSources(results);
-      return results;
+      const merged = mergePlayerSourceDetails(
+        results,
+        sourceDetailsRef.current.values(),
+      );
+      if (isMounted && !ac.signal.aborted) setAvailableSources(merged);
+      return merged;
     };
 
     const fetchSourceDetail = async (
@@ -881,6 +959,8 @@ function PlayPageClient() {
       });
       if (!res.ok) throw new Error('获取视频详情失败');
       const detailData = (await res.json()) as SearchResult;
+      if (!isMounted || ac.signal.aborted) return [];
+      sourceDetailsRef.current.set(`${detailData.source}:${detailData.id}`, detailData);
       setAvailableSources([detailData]);
       return [detailData];
     };
@@ -894,31 +974,7 @@ function PlayPageClient() {
           episodeUrl: string,
           sourceId: string,
         ): Promise<boolean> => {
-          if (!episodeUrl) return false;
-          try {
-            const probeUrl = getVodProxyUrl(episodeUrl, sourceId);
-            const controller = new AbortController();
-            const timeoutId = window.setTimeout(() => controller.abort(), 6000);
-            const res = await fetch(probeUrl, {
-              cache: 'no-store',
-              signal: controller.signal,
-            });
-            clearTimeout(timeoutId);
-            if (!res.ok) return false;
-            const ct = (res.headers.get('content-type') || '').toLowerCase();
-            if (ct.startsWith('video/') || ct.startsWith('audio/')) {
-              await res.body?.cancel();
-              return true;
-            }
-            const text = await res.text();
-            return (
-              ct.includes('mpegurl') ||
-              text.includes('#EXTM3U') ||
-              text.includes('#EXTINF')
-            );
-          } catch {
-            return false;
-          }
+          return probeVodEpisode(getVodProxyUrl(episodeUrl, sourceId), sourceId, ac.signal, 6000);
         };
 
         if (
@@ -1016,7 +1072,9 @@ function PlayPageClient() {
         );
         const primaryEpisodeUrl =
           detailData.episodes?.[preferredEpisodeIndex] || '';
-        const primaryPlayable = await probeEpisodePlayableInInit(
+        // Official preparation runs in the selected-episode effect after the
+        // detail view is available, so a slow upstream cannot remove its picker.
+        const primaryPlayable = detailData.source === 'hongguo' || await probeEpisodePlayableInInit(
           primaryEpisodeUrl,
           detailData.source,
         );
@@ -1126,10 +1184,13 @@ function PlayPageClient() {
   ]);
 
   useEffect(() => {
+    let active = true;
+    const generation = historyGenerationRef.current;
     const initFromHistory = async () => {
       if (!currentSource || !currentId) return;
       try {
         const allRecords = await getAllPlayRecords();
+        if (!active || generation !== historyGenerationRef.current) return;
         const key = generateStorageKey(currentSource, currentId);
         const record = allRecords[key];
         if (record) {
@@ -1144,6 +1205,7 @@ function PlayPageClient() {
       }
     };
     initFromHistory();
+    return () => { active = false; };
   }, [currentSource, currentId]);
 
   useEffect(() => {
@@ -1151,24 +1213,30 @@ function PlayPageClient() {
   }, [currentSource, currentId, currentEpisodeIndex]);
 
   useEffect(() => {
+    let active = true;
+    const generation = historyGenerationRef.current;
     const initSkipConfig = async () => {
       if (!currentSource || !currentId) return;
       try {
         const config = await getSkipConfig(currentSource, currentId);
-        if (config) setSkipConfig(config);
+        if (!active || generation !== historyGenerationRef.current) return;
+        setSkipConfig(config || { enable: false, intro_time: 0, outro_time: 0 });
       } catch (err) {
         console.error('读取配置失败:', err);
       }
     };
     initSkipConfig();
+    return () => { active = false; };
   }, [currentSource, currentId]);
 
   useEffect(() => {
     if (!currentSource || !currentId) return;
+    let active = true;
+    const generation = historyGenerationRef.current;
     (async () => {
       try {
         const fav = await isFavorited(currentSource, currentId);
-        setFavorited(fav);
+        if (active && generation === historyGenerationRef.current) setFavorited(fav);
       } catch (err) {
         console.error('检查收藏失败:', err);
       }
@@ -1177,11 +1245,12 @@ function PlayPageClient() {
     const unsubscribe = subscribeToDataUpdates(
       'favoritesUpdated',
       (favorites: Record<string, any>) => {
+        if (!active || generation !== historyGenerationRef.current) return;
         const key = generateStorageKey(currentSource, currentId);
         setFavorited(!!favorites[key]);
       },
     );
-    return unsubscribe;
+    return () => { active = false; unsubscribe(); };
   }, [currentSource, currentId]);
 
   const saveCurrentPlayProgress = async () => {
@@ -1273,6 +1342,10 @@ function PlayPageClient() {
   const handleEpisodeChange = (episodeNumber: number) => {
     const total = detailRef.current?.episodes?.length || 0;
     if (episodeNumber < 1 || episodeNumber > total) return;
+    const nextIndex = episodeNumber - 1;
+    const previousIndex = currentEpisodeIndexRef.current;
+    // A retry or a toggle back to the same index is still a newer user intent.
+    episodeIntentRef.current += 1;
 
     const p = playerRef.current;
     if (p && !p.isDisposed()) {
@@ -1280,12 +1353,20 @@ function PlayPageClient() {
       // p.pause(); // REMOVED: Let the source change handle stop to avoid FS exit on some browsers
     }
 
+    // Save the departing episode above, then publish this selection immediately;
+    // a pending source callback must not wait for React's ref-sync effect.
+    currentEpisodeIndexRef.current = nextIndex;
+    activeVideoUrlRef.current = '';
+
     setIsVideoLoading(true);
     setVideoLoadingStage('sourceChanging');
 
     resumeTimeRef.current = 0;
+    pendingResumeTargetRef.current = null;
 
-    setCurrentEpisodeIndex(episodeNumber - 1);
+    if (nextIndex === previousIndex)
+      setEpisodeRetry((value) => value + 1);
+    else setCurrentEpisodeIndex(nextIndex);
   };
 
   // FIX: Using State (detail/currentEpisodeIndex) directly instead of Refs
@@ -1305,9 +1386,25 @@ function PlayPageClient() {
     newId: string,
     newTitle: string,
   ) => {
+    sourceSwitchAbortRef.current?.abort();
+    const controller = new AbortController();
+    sourceSwitchAbortRef.current = controller;
+    const episodeIntentAtStart = episodeIntentRef.current;
+    const episodeIndexAtStart = currentEpisodeIndexRef.current;
+    const isCurrent = () =>
+      sourceSwitchAbortRef.current === controller && !controller.signal.aborted;
     try {
       setVideoLoadingStage('sourceChanging');
       setIsVideoLoading(true);
+
+      const candidate = availableSources.find(
+        (item) => item.source === newSource && item.id === newId,
+      ) || sourceDetailsRef.current.get(`${newSource}:${newId}`);
+      if (!candidate) throw new Error('未找到匹配结果');
+      // Search previews may expose one VID even when official detail has 100+.
+      // Never commit that preview as the restored official episode list.
+      const newDetail = await hydratePlayerSource(candidate, controller.signal);
+      if (!isCurrent()) return;
 
       const player = playerRef.current;
       const currentPlayTime =
@@ -1315,27 +1412,29 @@ function PlayPageClient() {
 
       if (currentSourceRef.current && currentIdRef.current) {
         await deletePlayRecord(currentSourceRef.current, currentIdRef.current);
+        if (!isCurrent()) return;
         await deleteSkipConfig(currentSourceRef.current, currentIdRef.current);
+        if (!isCurrent()) return;
         await saveSkipConfig(newSource, newId, skipConfigRef.current);
+        if (!isCurrent()) return;
       }
 
-      const newDetail = availableSources.find(
-        (s) => s.source === newSource && s.id === newId,
-      );
-      if (!newDetail) {
-        setError('未找到匹配结果');
-        return;
-      }
-
-      let targetIndex = currentEpisodeIndex;
-      if (!newDetail.episodes || targetIndex >= newDetail.episodes.length)
+      // Hydration and record writes can all yield to a newer episode action.
+      // Choose only after the final await, using that action's latest index.
+      let targetIndex = currentEpisodeIndexRef.current;
+      if (
+        !Number.isInteger(targetIndex) || targetIndex < 0 ||
+        !newDetail.episodes || targetIndex >= newDetail.episodes.length
+      )
         targetIndex = 0;
 
-      if (targetIndex !== currentEpisodeIndex) {
+      if (
+        episodeIntentRef.current !== episodeIntentAtStart ||
+        targetIndex !== episodeIndexAtStart
+      ) {
         resumeTimeRef.current = 0;
         pendingResumeTargetRef.current = null;
       } else if (currentPlayTime > 1) {
-        // Keep movie/same-episode progress across source switches.
         resumeTimeRef.current = currentPlayTime;
         pendingResumeTargetRef.current = {
           source: newSource,
@@ -1348,11 +1447,15 @@ function PlayPageClient() {
       newUrl.searchParams.set('source', newSource);
       newUrl.searchParams.set('id', newId);
       newUrl.searchParams.set('year', newDetail.year);
+      newUrl.searchParams.set('title', newDetail.title || newTitle);
       window.history.replaceState({}, '', newUrl.toString());
 
-      // Bypass the full initialization since we are manually selecting the source
       lastInitKeyRef.current = `${newSource}::${newId}::${searchTitleRef.current}::${newDetail.title || newTitle}::${searchType}::${newDetail.year}`;
-
+      sourceDetailsRef.current.set(`${newSource}:${newId}`, newDetail);
+      setAvailableSources((previous) => mergePlayerSourceDetails(
+        previous, sourceDetailsRef.current.values(),
+      ));
+      setError(null);
       setVideoTitle(newDetail.title || newTitle);
       setVideoYear(newDetail.year);
       setVideoCover(newDetail.poster);
@@ -1361,11 +1464,35 @@ function PlayPageClient() {
       setCurrentSource(newSource);
       setCurrentId(newId);
       setDetail(newDetail);
+      currentEpisodeIndexRef.current = targetIndex;
       setCurrentEpisodeIndex(targetIndex);
     } catch (err) {
+      if (!isCurrent()) return;
       setIsVideoLoading(false);
       setError(err instanceof Error ? err.message : '换源失败');
     }
+  };
+
+  const handleSeasonSelect = (seriesId: string, title: string) => {
+    historyGenerationRef.current += 1;
+    sourceSwitchAbortRef.current?.abort();
+    initAbortRef.current?.abort();
+    const player = playerRef.current;
+    if (player && !player.isDisposed()) player.pause();
+    // Different official series IDs have independent episode/progress histories.
+    resumeTimeRef.current = 0;
+    pendingResumeTargetRef.current = null;
+    setCurrentEpisodeIndex(0);
+    setDetail(null);
+    setVideoUrl('');
+    setOfficialSeasonContext(null);
+    setFavorited(false);
+    setSkipConfig({ enable: false, intro_time: 0, outro_time: 0 });
+    setError(null);
+    setLoading(true);
+    setIsVideoLoading(true);
+    const params = new URLSearchParams({ source: 'hongguo', id: seriesId, title });
+    router.push(`/play?${params}`);
   };
 
   const probeEpisodePlayable = async (
@@ -1379,36 +1506,9 @@ function PlayPageClient() {
       return episodeProbeCacheRef.current[cacheKey];
     }
 
-    try {
-      const probeUrl = getVodProxyUrl(episodeUrl, source);
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(probeUrl, {
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      if (!res.ok) {
-        episodeProbeCacheRef.current[cacheKey] = false;
-        return false;
-      }
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (ct.startsWith('video/') || ct.startsWith('audio/')) {
-        await res.body?.cancel();
-        episodeProbeCacheRef.current[cacheKey] = true;
-        return true;
-      }
-      const text = await res.text();
-      const playable =
-        ct.includes('mpegurl') ||
-        text.includes('#EXTM3U') ||
-        text.includes('#EXTINF');
-      episodeProbeCacheRef.current[cacheKey] = playable;
-      return playable;
-    } catch {
-      episodeProbeCacheRef.current[cacheKey] = false;
-      return false;
-    }
+    const playable = await probeVodEpisode(getVodProxyUrl(episodeUrl, source), source);
+    if (playable) episodeProbeCacheRef.current[cacheKey] = true;
+    return playable;
   };
 
   // --- Effect: Loading Timeout (Event Driven) ---
@@ -1417,7 +1517,9 @@ function PlayPageClient() {
 
     lastProgressTimeRef.current = Date.now();
     const CHECK_INTERVAL = 3000;
-    const TIMEOUT_DURATION = 15000;
+    // Official Range startup can legitimately outlive ordinary-source probing.
+    // Keep a finite deadline without destroying a slow, prepared Hongguo URL.
+    const TIMEOUT_DURATION = currentSource === 'hongguo' ? 120_000 : 15_000;
 
     const intervalId = window.setInterval(() => {
       if (!isVideoLoading) return;
@@ -1427,6 +1529,12 @@ function PlayPageClient() {
         window.clearInterval(intervalId);
         console.warn('Video loading timeout - clearing loading state');
         setIsVideoLoading(false);
+
+        if (currentSourceRef.current === 'hongguo') {
+          setEpisodeError('紅果影片載入逾時，請重試或切換集數／播放源。');
+          setVideoUrl('');
+          return;
+        }
 
         const episodeIdx = currentEpisodeIndexRef.current;
         if (sourceFailoverLockRef.current) return;
@@ -1464,7 +1572,7 @@ function PlayPageClient() {
                     filterSourcesForCurrentVideo(rawResults);
 
                   if (refreshedResults.length > 0) {
-                    setAvailableSources(refreshedResults);
+                    setAvailableSources(mergePlayerSourceDetails(refreshedResults, sourceDetailsRef.current.values()));
                     candidates = pickFailoverCandidates(
                       refreshedResults,
                       episodeIdx,
@@ -1510,6 +1618,7 @@ function PlayPageClient() {
     };
   }, [
     isVideoLoading,
+    currentSource,
     currentEpisodeIndex,
     videoUrl,
     availableSources,
@@ -1558,11 +1667,9 @@ function PlayPageClient() {
         touchControls: {
           disabled: true,
         },
-        fullscreen: {
-          enterOnRotate: true,
-          exitOnRotate: true,
-          lockOnRotate: true,
-        },
+        // The custom player owns fullscreen. The phone-only plugin otherwise
+        // enters native landscape fullscreen on rotate, bypassing portrait fit.
+        fullscreen: { disabled: true },
       });
     }
   };
@@ -1617,16 +1724,15 @@ function PlayPageClient() {
   };
 
   const handleEnded = () => {
-    // 1. Handle TV Series (Multiple episodes in one source)
     if (
-      detail &&
-      detail.episodes &&
-      currentEpisodeIndex < detail.episodes.length - 1
-    ) {
-      setTimeout(() => {
-        handleEpisodeChange(currentEpisodeIndex + 2);
-      }, 1000);
-      saveCurrentPlayProgress();
+      !videoUrl ||
+      activeVideoUrlRef.current !== videoUrl ||
+      currentEpisodeIndexRef.current !== currentEpisodeIndex
+    ) return;
+
+    saveCurrentPlayProgress();
+    if (currentEpisodeIndex + 1 < (detail?.episodes.length ?? 0)) {
+      handleEpisodeChange(currentEpisodeIndex + 2);
       return;
     }
 
@@ -1642,16 +1748,25 @@ function PlayPageClient() {
     );
 
     if (nextInQueue) {
+      const player = playerRef.current;
+      const episodeIntent = episodeIntentRef.current;
       setTimeout(() => {
-        handleSourceChange(
+        if (
+          !player ||
+          player.isDisposed() ||
+          !player.ended() ||
+          currentSourceRef.current !== currentSource ||
+          currentIdRef.current !== currentId ||
+          episodeIntentRef.current !== episodeIntent ||
+          currentEpisodeIndexRef.current !== currentEpisodeIndex
+        ) return;
+        void handleSourceChange(
           nextInQueue.source,
           nextInQueue.id,
           nextInQueue.title,
         );
       }, 1500);
     }
-
-    saveCurrentPlayProgress();
   };
 
   const handleKeyboardShortcuts = (e: KeyboardEvent) => {
@@ -1841,6 +1956,13 @@ function PlayPageClient() {
           </h1>
         </div>
 
+        <ShortDramaSeasonSelector
+          context={officialSeasonContext}
+          currentSource={currentSource}
+          currentId={currentId}
+          onSelect={handleSeasonSelect}
+        />
+
         <div className='space-y-2'>
           <div className='hidden lg:flex justify-end'>
             <button
@@ -1866,8 +1988,9 @@ function PlayPageClient() {
           >
             <div
               className={`h-full transition-all duration-300 ease-in-out rounded-xl border border-white/0 dark:border-white/30 ${isEpisodeSelectorCollapsed ? 'col-span-1' : 'md:col-span-3'}`}
+              style={{ containerType: 'inline-size' }}
             >
-              <div className='relative w-full aspect-video lg:aspect-auto lg:h-full bg-black rounded-xl overflow-hidden shadow-2xl'>
+              <div ref={portraitFrameRef} data-inline-portrait-fit={portraitFrameStyle ? portraitInlineHeight : undefined} className='vod-player-frame relative w-full aspect-video lg:aspect-auto lg:h-full bg-black rounded-xl overflow-hidden shadow-2xl' style={portraitFrameStyle}>
                 {/* 核心播放器组件 */}
                 <div
                   className='w-full h-full'
@@ -1880,14 +2003,19 @@ function PlayPageClient() {
                   <VideoJsPlayer
                     debug={debugEnabled}
                     url={videoUrl}
+                    subtitleUrl={detail?.source === 'eightmovie' ? detail.episode_subtitles?.[currentEpisodeIndex] : undefined}
                     poster={processImageUrl(videoCover)}
                     autoPlay={true}
                     onReady={handlePlayerReady}
                     onTimeUpdate={handleTimeUpdate}
                     onEnded={handleEnded}
                     onLoadedMetadata={handleLoadedMetadata}
+                    onVideoDimensionsChange={handleVideoDimensionsChange}
                     onPlay={() => setIsVideoLoading(false)}
                     onError={(err: any) => {
+                      if (!videoUrl || activeVideoUrlRef.current !== videoUrl) return;
+                      if (currentSourceRef.current !== currentSource || currentIdRef.current !== currentId ||
+                        currentEpisodeIndexRef.current !== currentEpisodeIndex) return;
                       if (process.env.NODE_ENV !== 'production') {
                         console.error('播放器报错:', err);
                       }
@@ -1910,6 +2038,14 @@ function PlayPageClient() {
                                 '',
                             )
                           : '';
+
+                      if (currentSourceRef.current === 'hongguo') {
+                        setEpisodeError(code === 3
+                          ? '紅果影片解碼失敗，請重試或切換集數／播放源。'
+                          : '紅果影片載入失敗，請重試或切換集數／播放源。');
+                        setVideoUrl('');
+                        return;
+                      }
 
                       const retryableByCode = [2, 3, 4].includes(code);
                       const retryableByMessage =
@@ -1963,7 +2099,7 @@ function PlayPageClient() {
                                     refreshedResults,
                                   );
                                 if (refreshedFiltered.length > 0) {
-                                  setAvailableSources(refreshedFiltered);
+                                  setAvailableSources(mergePlayerSourceDetails(refreshedFiltered, sourceDetailsRef.current.values()));
                                   candidates = pickFailoverCandidates(
                                     refreshedFiltered,
                                     episodeIdx,
@@ -2027,30 +2163,46 @@ function PlayPageClient() {
                     customHlsLoaderFactory={
                       blockAdEnabled ? createCustomHlsJsLoader : undefined
                     }
+                    getSwipePreview={(step: -1 | 1) => {
+                      const d = detailRef.current;
+                      const i = currentEpisodeIndexRef.current + step;
+                      if (!d?.episodes[i]) return null;
+                      return { url: getVodProxyUrl(d.episodes[i], d.source),
+                        label: d.episodes_titles?.[i] || `第 ${i + 1} 集` };
+                    }}
+                    onSwipeEpisode={(step: -1 | 1) => {
+                      const index = currentEpisodeIndexRef.current + step;
+                      if (index >= 0 && index < (detailRef.current?.episodes.length ?? 0))
+                        handleEpisodeChange(index + 1);
+                    }}
                     onNextEpisode={handleNextEpisode}
                     hasNextEpisode={currentEpisodeIndex < totalEpisodes - 1}
                     seriesId={currentId}
+                    shortDrama={currentSource === 'hongguo' || currentSource === 'eightmovie' || officialSeasonContext !== null || detail?.is_short_drama === true || /(?:短|微|漫)[剧劇]/.test(`${detail?.type_name || ''} ${detail?.class || ''}`)}
+                    reloadTrigger={episodeRetry}
                   />
                 </div>
 
+                {episodeError && (
+                  <div role='alert' className='absolute inset-0 z-500 flex flex-col items-center justify-center gap-4 bg-black/90 p-5 text-center text-white'>
+                    <p>{convert(episodeError)}</p>
+                    <button type='button' onClick={() => {
+                      episodeProbeCacheRef.current = {};
+                      setEpisodeRetry((value) => value + 1);
+                    }} className='rounded-xl bg-brand-600 px-5 py-3 font-semibold'>
+                      {convert('重試此集')}
+                    </button>
+                    <p className='text-sm text-gray-300'>{convert('可使用下方選集或切換播放源。')}</p>
+                  </div>
+                )}
+
                 {/* 加载遮罩 */}
-                {isVideoLoading && (
+                {isVideoLoading && !episodeError && (
                   <div
-                    className='absolute inset-0 bg-black/85 backdrop-blur-sm rounded-xl flex items-center justify-center z-500 transition-all duration-300 cursor-pointer active:scale-[0.99] select-none'
-                    onClick={() => {
-                      // GESTURE REFRESH: Clicking here gives us a fresh user gesture context
-                      // so the player can actually auto-play when the URL is ready.
-                      if (playerRef.current) {
-                        try {
-                          playerRef.current.play()?.catch(() => {});
-                        } catch {
-                          /* ignore */
-                        }
-                      }
-                      console.log(
-                        '[Gesture] Refreshing user context via loading mask click',
-                      );
-                    }}
+                    className={`absolute inset-0 bg-black/85 backdrop-blur-sm rounded-xl flex items-center justify-center z-500 transition-all duration-300 select-none ${canStartFromLoadingMask ? 'cursor-pointer active:scale-[0.99]' : ''}`}
+                    onClick={canStartFromLoadingMask
+                      ? () => playerRef.current?.play()?.catch(() => {})
+                      : undefined}
                   >
                     <div className='text-center max-w-md mx-auto px-6 pointer-events-none'>
                       <div className='relative mb-8'>
@@ -2066,7 +2218,7 @@ function PlayPageClient() {
                             : convert('🔄 视频加载中...')}
                         </p>
                         <p className='text-sm text-gray-400 opacity-60'>
-                          {convert('加载中，可点击此处保持唤醒...')}
+                          {convert(canStartFromLoadingMask ? '加载中，可点击此处保持唤醒...' : '加载中...')}
                         </p>
                         {videoDesc && (
                           <div className='max-w-xs mx-auto overflow-hidden relative h-12 flex items-center'>

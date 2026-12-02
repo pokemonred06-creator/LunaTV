@@ -12,18 +12,34 @@ declare global {
   }
 }
 import type { CSSProperties, MutableRefObject } from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect,useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import videojs from 'video.js';
 import Player from 'video.js/dist/types/player';
 
+import { createEpisodeSlide, EpisodePreview, EpisodeSlide } from '@/lib/episode-slide';
 import { needsLiveCodecCompatibility } from '@/lib/live-codec';
 import { remoteLog } from '@/lib/logger';
+import {
+  getFullscreenRotation,
+  getPlayerPosition,
+  getPlayerSeekDelta,
+  getVideoOrientation,
+  getVisiblePlayerViewport,
+  PortraitFitMode,
+} from '@/lib/player-fullscreen';
+import { installPlayerSubtitle } from '@/lib/player-subtitles';
+import { createVideoMetadataOwner, VideoMetadataOwner } from '@/lib/player-video-metadata';
+import { readPlayerViewport, subscribePlayerViewport } from '@/lib/player-viewport';
+import { useHongguoCompatibility } from '@/lib/use-hongguo-compatibility';
+import { useMobileUi } from '@/lib/use-mobile-ui';
 
 import { useLanguage } from '@/components/LanguageProvider';
 
 // --- Types ---
 interface VideoJsPlayerProps {
   url: string;
+  subtitleUrl?: string;
   type?: string;
   poster?: string;
   autoPlay?: boolean;
@@ -34,7 +50,10 @@ interface VideoJsPlayerProps {
   onPlay?: () => void;
   onPause?: () => void;
   onLoadedMetadata?: () => void;
+  onVideoDimensionsChange?: (width: number, height: number, sourceUrl: string) => void;
   onNextEpisode?: () => void;
+  onSwipeEpisode?: (step: -1 | 1) => void;
+  getSwipePreview?: (step: -1 | 1) => EpisodePreview | null;
   hasNextEpisode?: boolean;
   skipIntroTime?: number;
   skipOutroTime?: number;
@@ -44,6 +63,7 @@ interface VideoJsPlayerProps {
   debug?: boolean;
   seriesId?: string;
   isLive?: boolean;
+  shortDrama?: boolean;
   videoJsOptions?: any;
   reloadTrigger?: number;
 }
@@ -76,6 +96,12 @@ interface PlaybackTelemetryPayload {
 
 // --- Icons ---
 const Icons = {
+  Portrait: () => (
+    <svg viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.8' style={{ width: '24px', height: '24px' }}>
+      <rect x='8' y='2' width='10' height='18' rx='2' />
+      <path d='M12 17h2M4 8v5a7 7 0 0 0 7 7M2 10l2-3 3 2' strokeLinecap='round' strokeLinejoin='round' />
+    </svg>
+  ),
   Play: () => (
     <svg
       viewBox='0 0 24 24'
@@ -146,6 +172,19 @@ const Icons = {
       style={{ width: '24px', height: '24px' }}
     >
       <path d='M6 22h12l-6-6-6 6zM21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h4v-2H3V5h18v12h-4v2h4c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z' />
+    </svg>
+  ),
+  PageFullscreen: () => (
+    <svg
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth='1.8'
+      style={{ width: '24px', height: '24px' }}
+      aria-hidden='true'
+    >
+      <rect x='2' y='3' width='20' height='18' rx='2' />
+      <path d='M2 7h20M7 14v-3h3m7 3v3h-3' />
     </svg>
   ),
   Rotate: () => (
@@ -262,12 +301,23 @@ const useUnifiedSeek = (
     seekRef.current.showOverlay = false;
   }, [playerRef, setIsPaused, setSeekingTime]);
 
-  const cancel = useCallback(() => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    if (seekRef.current.showOverlay) setSeekingTime(null);
-    seekRef.current.active = false;
-    seekRef.current.showOverlay = false;
-  }, [setSeekingTime]);
+  const cancel = useCallback(
+    (opts?: { resume?: boolean }) => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (seekRef.current.showOverlay) setSeekingTime(null);
+      if (
+        opts?.resume &&
+        seekRef.current.active &&
+        seekRef.current.wasPlaying
+      ) {
+        playerRef.current?.play()?.catch(() => {});
+        setIsPaused(false);
+      }
+      seekRef.current.active = false;
+      seekRef.current.showOverlay = false;
+    },
+    [playerRef, setIsPaused, setSeekingTime],
+  );
 
   useEffect(() => {
     return () => {
@@ -519,8 +569,7 @@ const getMimeType = (
   fallbackUrl?: string,
 ) => {
   const source = player?.currentSource?.() as
-    | { type?: string; src?: string }
-    | undefined;
+    { type?: string; src?: string } | undefined;
   const src =
     source?.src || video?.currentSrc || video?.src || fallbackUrl || '';
   const guessedType =
@@ -739,9 +788,17 @@ const usePlayerGestures = (
   playerRef: MutableRefObject<VideoJsPlayerInstance | null>,
   duration: number,
   unifiedSeekRef: MutableRefObject<ReturnType<typeof useUnifiedSeek>>,
-  controlsVisibleRef: MutableRefObject<boolean>,
+  swipeEpisode: VideoJsPlayerProps['onSwipeEpisode'],
+  motion: MutableRefObject<EpisodeSlide | null>,
   isRotatedRef: MutableRefObject<boolean>,
+  layoutKey: string,
 ) => {
+  const swipeRef = useRef(swipeEpisode);
+  const swipeEnabled = !!swipeEpisode;
+  useEffect(() => { swipeRef.current = swipeEpisode; }, [swipeEpisode]);
+  // Persist across episode URL/layout changes: a compatibility click can arrive
+  // after React has rebound the pointer listeners for the new episode.
+  const blockSurfaceClick = useRef(false);
   const durationRef = useRef(duration);
   useEffect(() => {
     durationRef.current = duration;
@@ -751,6 +808,8 @@ const usePlayerGestures = (
     startX: 0,
     startY: 0,
     startVideoTime: 0,
+    episodeDrag: false,
+    multiTouch: false,
     isSeeking: false,
     active: false,
     pointerId: null as number | null,
@@ -760,6 +819,8 @@ const usePlayerGestures = (
   useEffect(() => {
     const container = containerEl;
     if (!container) return;
+    const gesture = gestureRef.current;
+    const slide = motion.current;
 
     const safeCapture = (pid: number) => {
       if (gestureRef.current.captured) return;
@@ -781,10 +842,18 @@ const usePlayerGestures = (
     };
 
     const handleStart = (e: PointerEvent) => {
-      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (!e.isPrimary) {
+        if (e.pointerType === 'touch' && gesture.active) gesture.multiTouch = true;
+        return;
+      }
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (motion.current?.busy()) { blockSurfaceClick.current = true; return; }
+      blockSurfaceClick.current = false;
       // Z-index ensures we only catch background taps
       const g = gestureRef.current;
       g.pointerId = e.pointerId;
+      g.episodeDrag = false;
+      g.multiTouch = false;
       g.startX = e.clientX;
       g.startY = e.clientY;
       g.active = true;
@@ -802,6 +871,10 @@ const usePlayerGestures = (
       const dy = e.clientY - g.startY;
       const isRotated = isRotatedRef.current;
 
+      if (g.episodeDrag) {
+        if (!g.multiTouch) motion.current?.move(isRotated ? -dx : dy);
+        return;
+      }
       if (!g.isSeeking && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
         const shouldSeek = isRotated
           ? Math.abs(dy) > Math.abs(dx)
@@ -813,6 +886,11 @@ const usePlayerGestures = (
           unifiedSeekRef.current.begin({ showOverlay: true });
           g.startVideoTime =
             playerRef.current?.currentTime() || g.startVideoTime;
+        } else if (swipeEnabled && e.pointerType === 'touch') {
+          g.episodeDrag = true;
+          if (!g.multiTouch) motion.current?.move(isRotated ? -dx : dy);
+          blockSurfaceClick.current = true;
+          safeCapture(e.pointerId);
         } else {
           g.active = false;
           g.pointerId = null;
@@ -822,8 +900,6 @@ const usePlayerGestures = (
 
       if (g.isSeeking) {
         if (e.cancelable) e.preventDefault();
-        const dim = isRotated ? container.clientHeight : container.clientWidth;
-        const span = Math.max(1, dim);
 
         let activeDuration = durationRef.current;
         if (!Number.isFinite(activeDuration) || activeDuration <= 0) {
@@ -837,8 +913,13 @@ const usePlayerGestures = (
           }
         }
 
-        const delta = isRotated ? dy : dx;
-        const raw = g.startVideoTime + delta * (activeDuration / span) * 0.8;
+        const delta = getPlayerSeekDelta(
+          dx,
+          dy,
+          container.getBoundingClientRect(),
+          isRotated,
+        );
+        const raw = g.startVideoTime + delta * activeDuration * 0.8;
         const clamped = Math.max(0, Math.min(activeDuration, raw));
         unifiedSeekRef.current.preview(clamped);
       }
@@ -846,7 +927,16 @@ const usePlayerGestures = (
 
     const handleEnd = (e: PointerEvent) => {
       const g = gestureRef.current;
-      if (g.pointerId != null && e.pointerId !== g.pointerId) return;
+      if (!g.active || e.pointerId !== g.pointerId) return;
+      const rotated = isRotatedRef.current;
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      // Axes follow the displayed video, including its CSS quarter-turn.
+      const vertical = rotated ? -dx : dy;
+      const horizontal = rotated ? dy : dx;
+      const changeEpisode = g.episodeDrag && !g.multiTouch && e.type === 'pointerup'
+        && Math.abs(vertical) >= 64 && Math.abs(vertical) >= 1.5 * Math.abs(horizontal);
+      g.active = false;
       if (g.captured) safeRelease(e.pointerId);
 
       if (g.isSeeking) {
@@ -855,10 +945,20 @@ const usePlayerGestures = (
         unifiedSeekRef.current.end();
       }
 
-      g.active = false;
+      const wasEpisodeDrag = g.episodeDrag;
+      g.episodeDrag = false;
       g.isSeeking = false;
       g.pointerId = null;
       g.captured = false;
+      if (wasEpisodeDrag) {
+        if (e.cancelable) e.preventDefault();
+        const step = changeEpisode ? (vertical < 0 ? 1 : -1) : null;
+        const select = (dir: -1 | 1) => swipeRef.current?.(dir);
+        if (motion.current) {
+          if (step) motion.current.move(vertical);
+          motion.current.finish(step, select);
+        } else if (step) select(step);
+      }
     };
 
     const handleLost = (e: Event) => {
@@ -873,6 +973,13 @@ const usePlayerGestures = (
     };
 
     const opts = { passive: false };
+    const guardClick = (event: MouseEvent) => {
+      if (!blockSurfaceClick.current) return;
+      blockSurfaceClick.current = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    container.addEventListener('click', guardClick, true);
     container.addEventListener('pointerdown', handleStart, opts);
     container.addEventListener('pointermove', handleMove, opts);
     container.addEventListener('pointerup', handleEnd, opts);
@@ -880,13 +987,20 @@ const usePlayerGestures = (
     container.addEventListener('lostpointercapture', handleLost);
 
     return () => {
+      slide?.cancelGesture();
+      if (gesture.captured && gesture.pointerId !== null)
+        safeRelease(gesture.pointerId);
+      gesture.active = false;
+      gesture.isSeeking = false;
+      gesture.pointerId = null;
+      container.removeEventListener('click', guardClick, true);
       container.removeEventListener('pointerdown', handleStart);
       container.removeEventListener('pointermove', handleMove);
       container.removeEventListener('pointerup', handleEnd);
       container.removeEventListener('pointercancel', handleEnd);
       container.removeEventListener('lostpointercapture', handleLost);
     };
-  }, [containerEl, playerRef, unifiedSeekRef, isRotatedRef]);
+  }, [containerEl, playerRef, unifiedSeekRef, isRotatedRef, layoutKey, swipeEnabled, motion]);
 };
 
 const createPlaybackSessionId = () =>
@@ -1303,6 +1417,7 @@ const useCasShader = (
 // --- Main Component ---
 export default function VideoJsPlayer({
   url,
+  subtitleUrl,
   type,
   poster,
   autoPlay = true,
@@ -1313,7 +1428,10 @@ export default function VideoJsPlayer({
   onPlay,
   onPause,
   onLoadedMetadata,
+  onVideoDimensionsChange,
   onNextEpisode,
+  onSwipeEpisode,
+  getSwipePreview,
   hasNextEpisode = false,
   skipIntroTime = 0,
   skipOutroTime = 0,
@@ -1323,10 +1441,12 @@ export default function VideoJsPlayer({
   debug = false,
   seriesId = 'global',
   isLive = false,
+  shortDrama = false,
   videoJsOptions,
   reloadTrigger = 0,
 }: VideoJsPlayerProps) {
   const { convert } = useLanguage();
+  const mobileUi = useMobileUi();
   const inferLiveFromSource = useCallback(() => {
     if (isLive) return true;
     const u = (url || '').toLowerCase();
@@ -1341,6 +1461,22 @@ export default function VideoJsPlayer({
 
   // --- Refs & State ---
   const containerRef = useRef<HTMLDivElement>(null);
+  const inlineMountRef = useRef<HTMLDivElement>(null);
+  // A stable portal target keeps the actual video and decoder alive while the
+  // host moves out of Safari's clipping/query-container ancestors.
+  const [portalHost] = useState(() => {
+    if (typeof document === 'undefined') return null;
+    const host = document.createElement('div');
+    host.setAttribute('data-player-portal-host', 'true');
+    host.style.width = '100%';
+    host.style.height = '100%';
+    return host;
+  });
+  const pendingPortraitFitRef = useRef<PortraitFitMode | null>(null);
+  const sourceMetadataRef = useRef<{
+    epoch: number; logicalUrl: string; previousUrl: string;
+    video: HTMLVideoElement | null; owner: VideoMetadataOwner | null;
+  } | null>(null);
   const videoWrapperRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<VideoJsPlayerInstance | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -1352,7 +1488,28 @@ export default function VideoJsPlayer({
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [isRotatedFullscreen, setIsRotatedFullscreen] = useState(false);
+  const [isPageFullscreen, setIsPageFullscreen] = useState(false);
+  const [decodedDimensions, setDecodedDimensions] = useState({ width: 0, height: 0 });
+  const videoOrientation = getVideoOrientation(decodedDimensions.width, decodedDimensions.height);
+  const [portraitFit, setPortraitFit] = useState<PortraitFitMode>('auto');
+  const [viewport, setViewport] = useState(() =>
+    getVisiblePlayerViewport(
+      typeof window === 'undefined' ? 0 : window.innerWidth,
+      typeof window === 'undefined' ? 0 : window.innerHeight,
+      typeof window === 'undefined' ? undefined : window.visualViewport || undefined,
+    ),
+  );
+  const [layoutEpoch, setLayoutEpoch] = useState(0);
+  const isRotatedFullscreen =
+    isPageFullscreen &&
+    getFullscreenRotation(
+      decodedDimensions.width,
+      decodedDimensions.height,
+      viewport.width,
+      viewport.height,
+      portraitFit,
+      mobileUi,
+    );
   const [casEnabled, setCasEnabled] = useState(() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -1386,6 +1543,9 @@ export default function VideoJsPlayer({
   const isSwitchingRef = useRef(false);
   const switchGuardRef = useRef<number | null>(null);
   const autoplayEpochRef = useRef(0);
+  const hasSourceRef = useRef(false);
+  const playbackIntentRef = useRef(0);
+  const autoplayRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nativeAutoplayRef = useRef<{
     video: HTMLVideoElement | null;
     handler: (() => void) | null;
@@ -1408,17 +1568,25 @@ export default function VideoJsPlayer({
     onPlay,
     onPause,
     onLoadedMetadata,
+  onVideoDimensionsChange,
   });
   const mountedRef = useRef(true);
   const controlsVisibleRef = useRef(controlsVisible);
   const playbackRateRef = useRef(playbackRate);
   const casEnabledRef = useRef(casEnabled);
   const isRotatedRef = useRef(isRotatedFullscreen);
+  const progressDragCleanupRef = useRef<(() => void) | null>(null);
+  const layoutSourceRef = useRef(url);
 
   // Double Click / Tap Logic
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
   const singleTapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const uiInteractTimeoutRef = useRef<any>(null);
+  const autoHideEligible = isPlaying && !settingsOpen && !autoplayBlocked && seekingTime === null;
+  const autoHideEligibleRef = useRef(autoHideEligible);
+  useLayoutEffect(() => {
+    autoHideEligibleRef.current = autoHideEligible;
+  }, [autoHideEligible]);
 
   useEffect(() => {
     if (debug) {
@@ -1440,6 +1608,7 @@ export default function VideoJsPlayer({
         clearTimeout(singleTapTimeoutRef.current);
       if (uiInteractTimeoutRef.current)
         clearTimeout(uiInteractTimeoutRef.current);
+      if (autoplayRetryRef.current) clearTimeout(autoplayRetryRef.current);
       if (switchGuardRef.current) clearTimeout(switchGuardRef.current);
     };
   }, [debug]);
@@ -1513,9 +1682,17 @@ export default function VideoJsPlayer({
     return p.el()?.querySelector('video') as HTMLVideoElement | null;
   }, []);
 
+  const hongguoCompatibility = useHongguoCompatibility(url, shortDrama, getTechVideoEl, playerReady, techEpoch);
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!playerReady || !player || player.isDisposed() || !subtitleUrl) return;
+    return installPlayerSubtitle(player, subtitleUrl);
+  }, [playerReady, techEpoch, url, subtitleUrl]);
+  const recoverHongguoError = hongguoCompatibility.recoverError;
   const reportPlaybackError = useCallback((error: unknown) => {
+    if (recoverHongguoError(error)) return;
     callbacksRef.current.onError?.(error);
-  }, []);
+  }, [recoverHongguoError]);
 
   const detectLiveRuntime = useCallback(
     (
@@ -1619,9 +1796,21 @@ export default function VideoJsPlayer({
     nativeAutoplayRef.current = { video: null, handler: null };
   }, []);
 
+  const clearAutoplayRetry = useCallback(() => {
+    if (autoplayRetryRef.current) clearTimeout(autoplayRetryRef.current);
+    autoplayRetryRef.current = null;
+  }, []);
+
   const tryPlayNow = useCallback(async () => {
-    if (!mountedRef.current || !playerRef.current) return;
+    if (!mountedRef.current || !hasSourceRef.current || !playerRef.current)
+      return;
     const p = playerRef.current;
+    const epoch = autoplayEpochRef.current;
+    const intent = playbackIntentRef.current;
+    const ownsAttempt = () => mountedRef.current && hasSourceRef.current && playerRef.current === p &&
+      autoplayEpochRef.current === epoch && playbackIntentRef.current === intent &&
+      !(p as any).isDisposed?.();
+    clearAutoplayRetry();
 
     // If already playing or switching, don't force it yet
     if ((p as any).isDisposed?.() || !p.paused()) {
@@ -1631,30 +1820,30 @@ export default function VideoJsPlayer({
 
     try {
       await p.play();
-      if (mountedRef.current) setAutoplayBlocked(false);
+      if (ownsAttempt()) setAutoplayBlocked(false);
       // Autoplay success
     } catch (e) {
+      if (!ownsAttempt()) return;
       if (debug) console.warn('[Player] Autoplay BLOCKED or failed:', e);
 
       // Retry once after a short delay (sometimes helpful for race conditions)
-      setTimeout(async () => {
+      autoplayRetryRef.current = setTimeout(async () => {
+        autoplayRetryRef.current = null;
         if (
-          !mountedRef.current ||
-          !p ||
-          (p as any).isDisposed?.() ||
+          !ownsAttempt() ||
           !p.paused()
         )
           return;
         try {
           await p.play();
-          setAutoplayBlocked(false);
+          if (ownsAttempt()) setAutoplayBlocked(false);
         } catch {
           // If still failing, it's likely a real browser restriction
-          setAutoplayBlocked(true);
+          if (ownsAttempt()) setAutoplayBlocked(true);
         }
       }, 1000);
     }
-  }, [debug]);
+  }, [debug, clearAutoplayRetry]);
 
   useEffect(() => {
     setPlaybackIsLive(inferLiveFromSource());
@@ -1665,6 +1854,7 @@ export default function VideoJsPlayer({
       if (!configRef.current.autoPlay && !pendingAutoplayRef.current) return;
 
       const myEpoch = autoplayEpochRef.current;
+      const myIntent = playbackIntentRef.current;
       tryPlayNow();
 
       const v =
@@ -1680,6 +1870,7 @@ export default function VideoJsPlayer({
       const handler = () => {
         if (!mountedRef.current) return;
         if (autoplayEpochRef.current !== myEpoch) return;
+        if (playbackIntentRef.current !== myIntent) return;
         if (configRef.current.autoPlay || pendingAutoplayRef.current)
           tryPlayNow();
       };
@@ -1721,6 +1912,7 @@ export default function VideoJsPlayer({
       onPlay,
       onPause,
       onLoadedMetadata,
+  onVideoDimensionsChange,
     };
   }, [
     onReady,
@@ -1730,18 +1922,35 @@ export default function VideoJsPlayer({
     onPlay,
     onPause,
     onLoadedMetadata,
+  onVideoDimensionsChange,
   ]);
   useEffect(() => {
     configRef.current = { enableSkip, skipIntroTime, skipOutroTime, autoPlay };
   }, [enableSkip, skipIntroTime, skipOutroTime, autoPlay]);
+
+  const pictureRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const motionRef = useRef<EpisodeSlide | null>(null);
+  const previewRef = useRef(getSwipePreview);
+  useLayoutEffect(() => { previewRef.current = getSwipePreview; }, [getSwipePreview]);
+  const animateSwipe = shortDrama && isPageFullscreen && !isLive && !settingsOpen && !!getSwipePreview;
+  useLayoutEffect(() => {
+    if (!animateSwipe || !gestureEl || !pictureRef.current || !cardRef.current) return;
+    const motion = createEpisodeSlide(pictureRef.current, cardRef.current,
+      (step) => previewRef.current?.(step) ?? null);
+    motionRef.current = motion;
+    return () => { motion.reset(); motionRef.current = null; };
+  }, [animateSwipe, gestureEl]);
 
   usePlayerGestures(
     gestureEl,
     playerRef,
     duration,
     unifiedSeekRef,
-    controlsVisibleRef,
+    shortDrama && isPageFullscreen && !isLive && !settingsOpen ? onSwipeEpisode : undefined,
+    motionRef,
     isRotatedRef,
+    `${url}\0${reloadTrigger}\0${isPageFullscreen}\0${isRotatedFullscreen}\0${layoutEpoch}\0${techEpoch}`,
   );
   const disableCas = useCallback(() => {
     setCasEnabled(false);
@@ -1754,7 +1963,7 @@ export default function VideoJsPlayer({
 
   useCasShader(
     playerReady,
-    casEnabled,
+    casEnabled && !hongguoCompatibility.compatible,
     getTechVideoEl,
     isPiPActive,
     debug,
@@ -1762,12 +1971,120 @@ export default function VideoJsPlayer({
     disableCas,
   );
 
-  const initHlsRef = useRef<((videoEl: HTMLVideoElement, sourceUrl: string) => void) | null>(null);
+  const initHlsRef = useRef<
+    ((videoEl: HTMLVideoElement, sourceUrl: string) => void) | null
+  >(null);
 
+  const playbackUrl = hongguoCompatibility.playbackUrl;
   const finalUrl = useMemo(() => {
-    if (!reloadTrigger || reloadTrigger <= 0) return url;
-    return `${url}${url.includes('?') ? '&' : '?'}t=${reloadTrigger}`;
-  }, [url, reloadTrigger]);
+    if (!playbackUrl || !reloadTrigger || reloadTrigger <= 0) return playbackUrl;
+    return `${playbackUrl}${playbackUrl.includes('?') ? '&' : '?'}t=${reloadTrigger}`;
+  }, [playbackUrl, reloadTrigger]);
+
+  // A source/layout transition invalidates every pointer baseline and pending
+  // double tap, but must not reset the user's playback rate or shortcut values.
+  useEffect(() => {
+    progressDragCleanupRef.current?.();
+    unifiedSeekRef.current.cancel({
+      resume: layoutSourceRef.current === finalUrl,
+    });
+    layoutSourceRef.current = finalUrl;
+    if (singleTapTimeoutRef.current) clearTimeout(singleTapTimeoutRef.current);
+    singleTapTimeoutRef.current = null;
+    lastTapRef.current = { time: 0, x: 0, y: 0 };
+    setDoubleTapFeedback(null);
+    return () => {
+      progressDragCleanupRef.current?.();
+    };
+  }, [finalUrl, isPageFullscreen, isRotatedFullscreen, layoutEpoch, techEpoch]);
+
+  useEffect(() => {
+    const resize = () => {
+      setViewport(readPlayerViewport(window));
+      setLayoutEpoch((epoch) => epoch + 1);
+    };
+    resize();
+    return subscribePlayerViewport(window,resize);
+  }, []);
+
+  // Manual rotation belongs to this source/page session, never the next drama.
+  useEffect(() => {
+    setPortraitFit(isPageFullscreen ? pendingPortraitFitRef.current || 'auto' : 'auto');
+    pendingPortraitFitRef.current = null;
+  }, [finalUrl, isPageFullscreen]);
+
+  useLayoutEffect(() => {
+    if (!portalHost) return;
+    const destination = isPageFullscreen ? document.body : inlineMountRef.current;
+    if (destination && portalHost.parentElement !== destination) {
+      const media = getTechVideoEl();
+      const wasPlaying = !!media && !media.paused;
+      const moveBefore = (destination as HTMLElement & {
+        moveBefore?: (node: Node, child: Node | null) => void;
+      }).moveBefore;
+      if (moveBefore && portalHost.isConnected) moveBefore.call(destination, portalHost, null);
+      else destination.appendChild(portalHost);
+      // Older WebKit pauses a media element when appendChild reparents it.
+      // Resume the same decoder; never replace/reload its source or position.
+      if (wasPlaying && media?.paused) media.play()?.catch(() => setAutoplayBlocked(true));
+    }
+  }, [isPageFullscreen, portalHost, getTechVideoEl]);
+
+  useLayoutEffect(() => () => { portalHost?.remove(); }, [portalHost]);
+
+  useEffect(() => {
+    if (!isPageFullscreen) return;
+    const savedScroll = { x: window.scrollX, y: window.scrollY };
+    const bodyProperties = ['position', 'top', 'left', 'width'].map((property) => ({
+      property, value: document.body.style.getPropertyValue(property),
+      priority: document.body.style.getPropertyPriority(property),
+    }));
+    // Safari ignores overflow-only locking. Preserve the exact scroll offset
+    // and all existing body styles, including their priorities, on exit.
+    document.body.style.setProperty('position', 'fixed', 'important');
+    document.body.style.setProperty('top', `${-savedScroll.y}px`, 'important');
+    document.body.style.setProperty('left', `${-savedScroll.x}px`, 'important');
+    document.body.style.setProperty('width', '100%', 'important');
+    const elements = [document.body, document.documentElement];
+    const previous = elements.map((element) => ({
+      element,
+      value: element.style.getPropertyValue('overflow'),
+      priority: element.style.getPropertyPriority('overflow'),
+      axes: ['overflow-x', 'overflow-y'].map((property) => ({
+        property,
+        value: element.style.getPropertyValue(property),
+        priority: element.style.getPropertyPriority(property),
+      })),
+    }));
+    for (const element of elements)
+      element.style.setProperty('overflow', 'hidden', 'important');
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsPageFullscreen(false);
+    };
+    document.addEventListener('keydown', escape);
+    return () => {
+      for (const { element, value, priority, axes } of previous) {
+        element.style.removeProperty('overflow');
+        element.style.removeProperty('overflow-x');
+        element.style.removeProperty('overflow-y');
+        if (value) element.style.setProperty('overflow', value, priority);
+        for (const axis of axes) {
+          if (axis.value) element.style.setProperty(axis.property, axis.value, axis.priority);
+        }
+      }
+      for (const { property, value, priority } of bodyProperties) {
+        document.body.style.removeProperty(property);
+        if (value) document.body.style.setProperty(property, value, priority);
+      }
+      // No scroll call is needed for the overwhelmingly common top-of-page case.
+      if (savedScroll.x || savedScroll.y) window.scrollTo(savedScroll.x, savedScroll.y);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [isPageFullscreen]);
+
+  useEffect(() => {
+    playerRef.current?.trigger('resize');
+  }, [isPageFullscreen, isRotatedFullscreen, layoutEpoch]);
 
   const initHls = useCallback(
     (videoEl: HTMLVideoElement, sourceUrl: string) => {
@@ -1875,6 +2192,21 @@ export default function VideoJsPlayer({
   useEffect(() => {
     if (!playerReady || !playerRef.current) return;
     const switchEpoch = ++sourceSwitchEpochRef.current;
+    hasSourceRef.current = false;
+    const previousVideo = getTechVideoEl();
+    const previousUrl = previousVideo?.currentSrc || previousVideo?.src || '';
+    sourceMetadataRef.current?.owner?.invalidate();
+    sourceMetadataRef.current = {
+      epoch: switchEpoch, logicalUrl: finalUrl, previousUrl, video: previousVideo,
+      owner: previousVideo ? createVideoMetadataOwner(previousVideo, finalUrl, window.location.href, previousUrl) : null,
+    };
+    // A same-URL source/type reattachment is still a new media epoch. Never
+    // commit a pointer baseline or delayed tap belonging to its predecessor.
+    progressDragCleanupRef.current?.();
+    unifiedSeekRef.current.cancel();
+    if (singleTapTimeoutRef.current) clearTimeout(singleTapTimeoutRef.current);
+    singleTapTimeoutRef.current = null;
+    lastTapRef.current = { time: 0, x: 0, y: 0 };
     let switchCancelled = false;
     const isStaleSwitch = () =>
       switchCancelled ||
@@ -1883,6 +2215,9 @@ export default function VideoJsPlayer({
 
     // FIX: Reset state for new source (since we reuse component)
     if (mountedRef.current) {
+      setDecodedDimensions({ width: 0, height: 0 });
+      callbacksRef.current.onVideoDimensionsChange?.(0, 0, url);
+      setPortraitFit('auto');
       setCurrentTime(0);
       setDuration(0);
       setSeekingTime(null);
@@ -1895,6 +2230,7 @@ export default function VideoJsPlayer({
 
     isSwitchingRef.current = true;
     autoplayEpochRef.current += 1;
+    clearAutoplayRetry();
     if (switchGuardRef.current) clearTimeout(switchGuardRef.current);
     switchGuardRef.current = window.setTimeout(() => {
       if (mountedRef.current) isSwitchingRef.current = false;
@@ -1908,11 +2244,37 @@ export default function VideoJsPlayer({
       (playerRef.current as any).__mseCleanup = null;
     }
 
+    // An empty URL means the next episode has no media attached yet.
+    // Passing it to Video.js leaves the previous source available to play.
+    if (!finalUrl) {
+      getTechVideoEl()?.pause();
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+      setAutoplayBlocked(false);
+      return;
+    }
+    hasSourceRef.current = true;
+
     const mime = (type || '').toLowerCase();
-    const isHls = mime.includes('mpegurl') || finalUrl.includes('/api/proxy/m3u8') || /\.m3u8(?:\?|$)/i.test(finalUrl);
-    const nativeMedia = mime.startsWith('audio/') || /video\/(mp4|webm|ogg)/.test(mime);
-    const isTs = !isHls && !nativeMedia && (mime === 'video/mp2t' || mime === 'ts' || finalUrl.includes('/api/proxy/ts'));
-    const isFlv = !isHls && !nativeMedia && (mime === 'video/x-flv' || mime === 'flv' || finalUrl.includes('/api/proxy/flv') || /\.flv(?:\?|$)/i.test(finalUrl));
+    const isHls =
+      mime.includes('mpegurl') ||
+      finalUrl.includes('/api/proxy/m3u8') ||
+      /\.m3u8(?:\?|$)/i.test(finalUrl);
+    const nativeMedia =
+      mime.startsWith('audio/') || /video\/(mp4|webm|ogg)/.test(mime);
+    const isTs =
+      !isHls &&
+      !nativeMedia &&
+      (mime === 'video/mp2t' ||
+        mime === 'ts' ||
+        finalUrl.includes('/api/proxy/ts'));
+    const isFlv =
+      !isHls &&
+      !nativeMedia &&
+      (mime === 'video/x-flv' ||
+        mime === 'flv' ||
+        finalUrl.includes('/api/proxy/flv') ||
+        /\.flv(?:\?|$)/i.test(finalUrl));
     // Otherwise, rely on Video.js (VHS or Native) to handle it via player.src()
     if (isHls && customHlsLoaderFactory) {
       // FIX: Force stop previous playback synchronously
@@ -2005,7 +2367,10 @@ export default function VideoJsPlayer({
 
           const mseLib = window.mpegts || (isFlv ? window.flvjs : undefined);
           if (!mseLib || !mseLib.isSupported?.()) {
-            reportPlaybackError({ code: 4, message: 'This browser requires HLS compatibility playback' });
+            reportPlaybackError({
+              code: 4,
+              message: 'This browser requires HLS compatibility playback',
+            });
             return;
           }
 
@@ -2081,7 +2446,11 @@ export default function VideoJsPlayer({
             if (!mountedRef.current || stopReconnect) return;
             if (reconnectCount > MAX_RECONNECTS) {
               console.error(`[${streamLabel}] Max reconnects reached`);
-              reportPlaybackError({code: 2, message: 'This source stopped responding. Retry or choose another channel.'});
+              reportPlaybackError({
+                code: 2,
+                message:
+                  'This source stopped responding. Retry or choose another channel.',
+              });
               stopReconnect = true;
               return;
             }
@@ -2338,15 +2707,17 @@ export default function VideoJsPlayer({
                     errInfo,
                   );
                   if (errType !== mseLib.ErrorTypes.NETWORK_ERROR) {
-                    reportPlaybackError({ code: 3, type: errType, details: errDetail });
+                    reportPlaybackError({
+                      code: 3,
+                      type: errType,
+                      details: errDetail,
+                    });
                   }
                   const statusCode =
                     typeof errInfo?.code === 'number' ? errInfo.code : null;
                   const retryable403 =
                     statusCode === 403 &&
-                    /jdshipin\.com|douzhicloud\.site|zxyxndc\.top/i.test(
-                      src,
-                    );
+                    /jdshipin\.com|douzhicloud\.site|zxyxndc\.top/i.test(src);
                   if (retryable403) {
                     consecutiveRetryable403 += 1;
                   } else if (statusCode !== 403) {
@@ -2366,7 +2737,10 @@ export default function VideoJsPlayer({
                       (statusCode === 403 && !retryable403) ||
                       statusCode === 404);
                   if (terminalHttpError) {
-                    reportPlaybackError({code: 2, message: `Source unavailable (HTTP ${statusCode}). Try another source for this channel.`});
+                    reportPlaybackError({
+                      code: 2,
+                      message: `Source unavailable (HTTP ${statusCode}). Try another source for this channel.`,
+                    });
                     stopReconnect = true;
                     console.warn(
                       `[${streamLabel}] Terminal upstream status ${statusCode}, stop reconnecting`,
@@ -2462,6 +2836,9 @@ export default function VideoJsPlayer({
 
     return () => {
       switchCancelled = true;
+      hasSourceRef.current = false;
+      clearAutoplayRetry();
+      if (sourceMetadataRef.current?.epoch === switchEpoch) sourceMetadataRef.current.owner?.invalidate();
     };
   }, [
     finalUrl,
@@ -2471,10 +2848,62 @@ export default function VideoJsPlayer({
     getTechVideoEl,
     armAutoplay,
     clearNativeAutoplayListeners,
+    clearAutoplayRetry,
     seriesId,
     customHlsLoaderFactory,
     reportPlaybackError,
+    url,
   ]);
+
+  // Bind the actual current video, including direct MSE/native paths. Do not
+  // read cached dimensions immediately after a source switch: they may belong
+  // to the previous episode while a new source is still being attached.
+  useEffect(() => {
+    if (!playerReady) return;
+    const video = getTechVideoEl();
+    if (!video) return;
+    const epoch = sourceSwitchEpochRef.current;
+    const current = () =>
+      mountedRef.current &&
+      epoch === sourceSwitchEpochRef.current &&
+      getTechVideoEl() === video &&
+      sourceMetadataRef.current?.epoch === epoch;
+    const update = () => {
+      if (!current()) return;
+      const attachment = sourceMetadataRef.current!;
+      if (attachment.video !== video || !attachment.owner) {
+        attachment.video = video;
+        attachment.owner = createVideoMetadataOwner(video, attachment.logicalUrl, window.location.href, attachment.previousUrl);
+      }
+      // Native/proxy URLs must match this logical source. MSE blobs must be a
+      // new attachment, never the reused previous source's still-decoded frame.
+      if (!attachment.owner.arm(video.src || video.currentSrc, attachment.logicalUrl) || !attachment.owner.canRead()) return;
+      if (video.readyState >= 2) motionRef.current?.ready(url);
+      setDecodedDimensions({ width: video.videoWidth, height: video.videoHeight });
+      callbacksRef.current.onVideoDimensionsChange?.(video.videoWidth, video.videoHeight, url);
+    };
+    const clear = () => {
+      if (current()) {
+        setDecodedDimensions({ width: 0, height: 0 });
+        callbacksRef.current.onVideoDimensionsChange?.(0, 0, url);
+      }
+    };
+    const nativeFullscreen = () => setIsPageFullscreen(false);
+    video.addEventListener('loadedmetadata', update);
+    video.addEventListener('loadeddata', update);
+    video.addEventListener('resize', update);
+    video.addEventListener('emptied', clear);
+    video.addEventListener('loadstart', clear);
+    video.addEventListener('webkitbeginfullscreen', nativeFullscreen);
+    return () => {
+      video.removeEventListener('loadedmetadata', update);
+      video.removeEventListener('loadeddata', update);
+      video.removeEventListener('resize', update);
+      video.removeEventListener('emptied', clear);
+      video.removeEventListener('loadstart', clear);
+      video.removeEventListener('webkitbeginfullscreen', nativeFullscreen);
+    };
+  }, [playerReady, techEpoch, finalUrl, getTechVideoEl, url]);
 
   useEffect(() => {
     if (!videoWrapperRef.current) return;
@@ -2487,11 +2916,18 @@ export default function VideoJsPlayer({
     });
     videoWrapperRef.current.appendChild(vid);
 
-    const handleFullscreenChange = () =>
+    const handleFullscreenChange = () => {
+      if (
+        document.fullscreenElement ||
+        (document as any).webkitFullscreenElement
+      ) {
+        setIsPageFullscreen(false);
+      }
       setIsFullscreen(
         !!document.fullscreenElement ||
           !!(document as any).webkitFullscreenElement,
       );
+    };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
@@ -2621,6 +3057,7 @@ export default function VideoJsPlayer({
       // FIX: Update duration immediately on loadedmetadata/durationchange
       player!.on('loadedmetadata', () => {
         if (!mountedRef.current) return;
+        // Orientation is read only by the current source-owned native listener.
         const d = player!.duration() || 0;
         if (Number.isFinite(d) && d > 0) setDuration(d);
         setPlaybackIsLive(
@@ -2649,8 +3086,7 @@ export default function VideoJsPlayer({
         const t = player!.currentTime() || 0;
         let d = player!.duration() || 0;
         const native = player!.tech?.(true)?.el?.() as
-          | HTMLVideoElement
-          | undefined;
+          HTMLVideoElement | undefined;
         if (
           playbackIsLiveRef.current &&
           native &&
@@ -2668,7 +3104,8 @@ export default function VideoJsPlayer({
           codecFallbackEpochRef.current = sourceSwitchEpochRef.current;
           reportPlaybackError({
             code: 4,
-            message: 'This browser requires compatibility playback for the video codec',
+            message:
+              'This browser requires compatibility playback for the video codec',
           });
         }
         if (!Number.isFinite(d) || d <= 0) {
@@ -2689,7 +3126,14 @@ export default function VideoJsPlayer({
         callbacksRef.current.onTimeUpdate?.(t, d);
       });
       player!.on('ended', () => {
-        if (mountedRef.current) callbacksRef.current.onEnded?.();
+        if (!mountedRef.current || !hasSourceRef.current) return;
+        if (!playbackIsLiveRef.current) {
+          // A load listener or retry for this source must not restart it at EOF.
+          autoplayEpochRef.current += 1;
+          clearAutoplayRetry();
+          clearNativeAutoplayListeners();
+        }
+        callbacksRef.current.onEnded?.();
       });
       player!.on('enterpictureinpicture', () => setIsPiPActive(true));
       player!.on('leavepictureinpicture', () => setIsPiPActive(false));
@@ -2698,8 +3142,7 @@ export default function VideoJsPlayer({
           setPlayerReady(true);
           callbacksRef.current.onReady?.(player!);
           const v = player!.tech?.(true)?.el?.() as
-            | HTMLVideoElement
-            | undefined;
+            HTMLVideoElement | undefined;
           if (v) {
             setPipSupported(
               (document.pictureInPictureEnabled &&
@@ -2718,6 +3161,7 @@ export default function VideoJsPlayer({
     return () => {
       isCanceled = true;
       clearNativeAutoplayListeners();
+      clearAutoplayRetry();
       if (player) {
         try {
           if (!player.paused()) player.pause();
@@ -2780,19 +3224,66 @@ export default function VideoJsPlayer({
     return () => clearInterval(interval);
   }, [playerReady]);
 
-  const togglePlay = () => {
-    if (playerRef.current?.paused())
-      playerRef.current.play()?.catch(() => {
-        /* empty */
+  const startBlockedPlayback = () => {
+    const player = playerRef.current;
+    if (!hasSourceRef.current || !autoplayBlocked || !player || player.isDisposed()) return;
+    clearAutoplayRetry();
+    const intent = ++playbackIntentRef.current;
+    unlockAudio();
+    pendingAutoplayRef.current = true;
+    const epoch = autoplayEpochRef.current;
+    const ownsAttempt = () => mountedRef.current &&
+      autoplayEpochRef.current === epoch && playbackIntentRef.current === intent &&
+      playerRef.current === player;
+    // Call play synchronously within the trusted tap; never schedule a retry
+    // that could undo a subsequent manual pause or act on another source.
+    try {
+      Promise.resolve(player.play()).then(() => {
+        if (ownsAttempt()) setAutoplayBlocked(false);
+      }).catch(() => {
+        if (ownsAttempt()) {
+          pendingAutoplayRef.current = false;
+          setAutoplayBlocked(true);
+        }
       });
-    else playerRef.current?.pause();
+    } catch {
+      if (ownsAttempt()) {
+        pendingAutoplayRef.current = false;
+        setAutoplayBlocked(true);
+      }
+    }
+  };
+
+  const togglePlay = () => {
+    if (!hasSourceRef.current) return;
+    if (playerRef.current?.paused()) {
+      if (autoplayBlocked) startBlockedPlayback();
+      else {
+        ++playbackIntentRef.current;
+        clearAutoplayRetry();
+        playerRef.current.play()?.catch(() => {
+          /* empty */
+        });
+      }
+    } else {
+      ++playbackIntentRef.current;
+      clearAutoplayRetry();
+      playerRef.current?.pause();
+    }
   };
 
   // FIX: Fullscreen Logic (Native Mobile Support)
   // FIX: Fullscreen Logic (Robust Native Support)
   const toggleFullscreen = async () => {
+    // Mobile portrait keeps the custom controls/seek axes in both fullscreen actions.
+    if (mobileUi) {
+      await togglePageFullscreen();
+      return;
+    }
     const container = containerRef.current;
     const video = getTechVideoEl();
+    // Native fullscreen owns its geometry; never compound it with page rotation.
+    setIsPageFullscreen(false);
 
     // 1. Container Fullscreen (Priority for UI visibility)
     if (
@@ -2827,27 +3318,57 @@ export default function VideoJsPlayer({
     }
   };
 
-  const toggleRotatedFullscreen = () => {
-    if (!isRotatedFullscreen) {
-      containerRef.current?.classList.add('videojs-rotated-fullscreen');
-      setIsRotatedFullscreen(true);
-    } else {
-      containerRef.current?.classList.remove('videojs-rotated-fullscreen');
-      setIsRotatedFullscreen(false);
+  const togglePageFullscreen = async () => {
+    // Safari requires playback to start inside the trusted control gesture.
+    // Do not resume a deliberate pause when only changing the viewing mode.
+    if (!isPageFullscreen) startBlockedPlayback();
+    if (
+      document.fullscreenElement ||
+      (document as any).webkitFullscreenElement
+    ) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else await (document as any).webkitExitFullscreen?.();
+      } catch {
+        return;
+      }
     }
-    setTimeout(() => {
-      if (mountedRef.current) playerRef.current?.trigger('resize');
-    }, 50);
+    if (mountedRef.current) setIsPageFullscreen((active) => !active);
   };
 
-  const handleInteraction = () => {
+  const rotatePortraitVideo = async () => {
+    if (!isPageFullscreen) {
+      pendingPortraitFitRef.current = 'rotated';
+      await togglePageFullscreen();
+    } else {
+      startBlockedPlayback();
+      setPortraitFit(isRotatedFullscreen ? 'upright' : 'rotated');
+    }
+  };
+
+  const clearControlsHide = useCallback(() => {
     if (uiInteractTimeoutRef.current)
       clearTimeout(uiInteractTimeoutRef.current);
+    uiInteractTimeoutRef.current = null;
+  }, []);
+
+  const handleInteraction = useCallback(() => {
+    clearControlsHide();
+    if (!autoHideEligibleRef.current) return;
     uiInteractTimeoutRef.current = window.setTimeout(() => {
-      if (mountedRef.current && isPlaying && !settingsOpen)
+      uiInteractTimeoutRef.current = null;
+      if (mountedRef.current && autoHideEligibleRef.current)
         setControlsVisible(false);
     }, 3000);
-  };
+  }, [clearControlsHide]);
+
+  // Playback, menu and scrub transitions own the deadline, not the render
+  // captured by the pointerdown that preceded a Play/Pause/Settings click.
+  useEffect(() => {
+    setControlsVisible(true);
+    handleInteraction();
+    return clearControlsHide;
+  }, [autoHideEligible, autoplayBlocked, settingsOpen, finalUrl, type, handleInteraction, clearControlsHide]);
 
   const displayTime = seekingTime ?? currentTime;
   const progressPercent = playbackIsLive
@@ -2857,7 +3378,7 @@ export default function VideoJsPlayer({
       : 0;
 
   useEffect(() => {
-    const id = 'lunatv-player-css-v6';
+    const id = 'lunatv-player-css-v13';
     if (!document.getElementById(id)) {
       const style = document.createElement('style');
       style.id = id;
@@ -2866,15 +3387,52 @@ export default function VideoJsPlayer({
     }
   }, []);
 
+  const fullscreenStyle = isPageFullscreen ? {
+    '--player-fullscreen-width': `${isRotatedFullscreen ? viewport.height : viewport.width}px`,
+    '--player-fullscreen-height': `${isRotatedFullscreen ? viewport.width : viewport.height}px`,
+    '--player-fullscreen-left': `${viewport.left + (isRotatedFullscreen ? viewport.width / 2 : 0)}px`,
+    '--player-fullscreen-top': `${viewport.top + (isRotatedFullscreen ? viewport.height / 2 : 0)}px`,
+    '--player-fullscreen-transform': isRotatedFullscreen ? 'translate(-50%, -50%) rotate(90deg)' : 'none',
+  } as CSSProperties : undefined;
+
   return (
-    <div
-      className={`player-container ${className} group`}
+    <div ref={inlineMountRef} className='player-inline-mount' style={{ width: '100%', height: '100%' }}>
+    {portalHost && createPortal(<div
+      className={`player-container ${className} group${isPageFullscreen ? ' videojs-page-fullscreen' : ''}${isRotatedFullscreen ? ' videojs-rotated-fullscreen' : ''}`}
       ref={containerRef}
+      style={fullscreenStyle}
+      data-fullscreen-rotation={isRotatedFullscreen ? '90' : '0'}
+      data-mobile-ui={mobileUi}
+      data-video-orientation={videoOrientation}
+      data-page-fullscreen={isPageFullscreen}
+      data-portrait-fit={portraitFit}
       onPointerMove={handleInteraction}
       onPointerDown={handleInteraction}
     >
+      <div ref={pictureRef} className='episode-picture'>
       <div ref={videoWrapperRef} className='video-wrapper' />
+      {hongguoCompatibility.preparing && (
+        <div role='status' style={{ position: 'absolute', top: '40%', width: '100%', textAlign: 'center', color: 'white', zIndex: 5, pointerEvents: 'none' }}>
+          Preparing H.264 compatibility video…
+        </div>
+      )}
 
+      {autoplayBlocked && poster && (
+        <div
+          className='absolute inset-0 pointer-events-none bg-black/80 bg-contain bg-center bg-no-repeat'
+          style={{ zIndex: 2, backgroundImage: `url(${poster})` }}
+          aria-hidden='true'
+        />
+      )}
+
+      </div>
+      <div ref={cardRef} className='episode-slide-card' aria-hidden='true' hidden>
+        {/* The transient preview reuses the poster URL already loaded by the player. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {animateSwipe && poster && <img src={poster} alt='' draggable={false} />}
+        <canvas hidden />
+        <span />
+      </div>
       <div
         ref={setGestureNode}
         className='tap-layer'
@@ -2885,9 +3443,16 @@ export default function VideoJsPlayer({
 
           const now = Date.now();
           const rect = e.currentTarget.getBoundingClientRect();
-          const x = e.clientX - rect.left;
-          const y = e.clientY - rect.top;
-          const w = rect.width;
+          const position = getPlayerPosition(
+            e.clientX,
+            e.clientY,
+            rect,
+            isRotatedFullscreen,
+          );
+          const x =
+            position.x * (isRotatedFullscreen ? rect.height : rect.width);
+          const y =
+            position.y * (isRotatedFullscreen ? rect.width : rect.height);
 
           // Determine zone:
           // Left 35% -> Rewind
@@ -2896,13 +3461,9 @@ export default function VideoJsPlayer({
           let isLeft = false;
           let isRight = false;
 
-          // Handle rotated fullscreen mechanics if needed, currently assumes standard orientation for logic
-          // If rotated, w/h are swapped visually but the element is rotated with CSS transform?
-          // If CSS transform is used on container, clientX/Y are still correct relative to viewport,
-          // but getBoundingClientRect accounts for transform.
-          // Let's rely on visual percentages.
-          if (x < w * 0.35) isLeft = true;
-          else if (x > w * 0.65) isRight = true;
+          // Logical left/right follow the displayed controls after a quarter-turn.
+          if (position.x < 0.35) isLeft = true;
+          else if (position.x > 0.65) isRight = true;
 
           const timeDiff = now - lastTapRef.current.time;
           const xDiff = Math.abs(x - lastTapRef.current.x);
@@ -3036,12 +3597,26 @@ export default function VideoJsPlayer({
         </div>
       )}
 
-      <div className={`player-controls ${controlsVisible ? 'visible' : ''}`}>
+      <div className={`player-controls ${controlsVisible ? 'visible' : ''}`} aria-hidden={!controlsVisible} inert={!controlsVisible}>
         <div className='player-header'>
+            {shortDrama && (isPageFullscreen || mobileUi) && videoOrientation === 'portrait' && (
+              <button
+                className='control-button'
+                onClick={rotatePortraitVideo}
+                title='Portrait video'
+                data-portrait-control='short-drama'
+                aria-label='Portrait video'
+                aria-pressed={isRotatedFullscreen}
+              >
+                {Icons.Portrait()}
+              </button>
+            )}
           <div className='header-left'></div>
           <button
             className='control-button'
             onClick={() => setSettingsOpen(!settingsOpen)}
+            aria-label='Player settings'
+            aria-expanded={settingsOpen}
           >
             {Icons.Settings()}
           </button>
@@ -3049,25 +3624,15 @@ export default function VideoJsPlayer({
 
         <div className='absolute inset-0 flex items-center justify-center pointer-events-none'>
           {autoplayBlocked && (
-            <div
-              className='absolute inset-0 z-50 flex items-center justify-center bg-black/80 bg-cover bg-center bg-no-repeat pointer-events-auto cursor-pointer'
-              style={
-                poster
-                  ? {
-                      backgroundImage: `linear-gradient(rgba(0,0,0,0.4), rgba(0,0,0,0.4)), url(${poster})`,
-                    }
-                  : {}
-              }
-              onClick={() => {
-                unlockAudio();
-                playerRef.current?.play()?.catch(() => {});
-                setAutoplayBlocked(false);
-              }}
+            <button
+              type='button'
+              aria-label='Start playback'
+              data-autoplay-prompt='center-only'
+              className='w-20 h-20 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-md hover:scale-110 transition-transform border border-white/30 shadow-2xl pointer-events-auto cursor-pointer'
+              onClick={startBlockedPlayback}
             >
-              <div className='w-20 h-20 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-md hover:scale-110 transition-transform border border-white/30 shadow-2xl'>
-                <div className='scale-[2] text-white ml-2'>{Icons.Play()}</div>
-              </div>
-            </div>
+              <span className='scale-[2] text-white ml-2'>{Icons.Play()}</span>
+            </button>
           )}
           {!isPlaying && controlsVisible && !autoplayBlocked && (
             <div
@@ -3083,39 +3648,49 @@ export default function VideoJsPlayer({
           <div
             className='progress-bar'
             onPointerDown={(e) => {
-              if (playbackIsLive) return;
-              const rect = e.currentTarget.getBoundingClientRect();
+              if (playbackIsLive || e.isPrimary === false) return;
+              const pointerId = e.pointerId;
+              const progressBar = e.currentTarget;
+              const rect = progressBar.getBoundingClientRect();
 
-              // When rotated 90deg CW: UI Left (progress 0) is Screen Bottom, UI Right (progress 1) is Screen Top
-              let rawP = (e.clientX - rect.left) / rect.width;
-              if (isRotatedFullscreen) {
-                rawP = (e.clientY - rect.top) / rect.height;
-              }
-
-              const p = Math.max(0, Math.min(1, rawP));
+              progressDragCleanupRef.current?.();
+              // +90CW maps logical progress0 to screen top and progress1 to bottom.
+              const p = getPlayerPosition(
+                e.clientX,
+                e.clientY,
+                rect,
+                isRotatedRef.current,
+              ).x;
 
               unifiedSeek.begin({ showOverlay: true });
               unifiedSeek.preview(p * duration);
               e.stopPropagation();
 
               const onMove = (mv: PointerEvent) => {
-                const r = rect;
-
-                let rawPm = (mv.clientX - r.left) / r.width;
-                if (isRotatedFullscreen) {
-                  rawPm = (mv.clientY - r.top) / r.height;
-                }
-
-                const pm = Math.max(0, Math.min(1, rawPm));
+                if (mv.pointerId !== pointerId) return;
+                const pm = getPlayerPosition(
+                  mv.clientX,
+                  mv.clientY,
+                  progressBar.getBoundingClientRect(),
+                  isRotatedRef.current,
+                ).x;
                 unifiedSeek.preview(pm * duration);
               };
-              const onUp = () => {
-                unifiedSeek.end();
+              const cleanup = () => {
                 document.removeEventListener('pointermove', onMove);
                 document.removeEventListener('pointerup', onUp);
+                document.removeEventListener('pointercancel', onUp);
+                progressDragCleanupRef.current = null;
               };
+              const onUp = (event: PointerEvent) => {
+                if (event.pointerId !== pointerId) return;
+                unifiedSeek.end();
+                cleanup();
+              };
+              progressDragCleanupRef.current = cleanup;
               document.addEventListener('pointermove', onMove);
               document.addEventListener('pointerup', onUp);
+              document.addEventListener('pointercancel', onUp);
             }}
           >
             <div className='progress-track'>
@@ -3131,16 +3706,20 @@ export default function VideoJsPlayer({
           </div>
 
           <div className='controls-row'>
-            <div className='flex items-center gap-4'>
-              <button className='control-button' onClick={togglePlay}>
+            <div className='controls-primary'>
+              <button
+                className='control-button'
+                onClick={togglePlay}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
                 {isPlaying ? Icons.Pause() : Icons.Play()}
               </button>
               {hasNextEpisode && (
                 <button
                   className='control-button'
+                  aria-label='Next episode'
                   onClick={() => {
                     pendingAutoplayRef.current = true;
-                    tryPlayNow();
                     onNextEpisode?.();
                   }}
                 >
@@ -3154,17 +3733,31 @@ export default function VideoJsPlayer({
               </div>
             </div>
 
-            <div className='flex items-center gap-2'>
+            <div className='controls-actions'>
               <button
                 className='control-button'
-                onClick={toggleRotatedFullscreen}
+                onClick={togglePageFullscreen}
                 title='Page Fullscreen'
+                aria-label='Page Fullscreen'
+                aria-pressed={isPageFullscreen}
               >
-                {Icons.Rotate()}
+                {Icons.PageFullscreen()}
               </button>
+              {!shortDrama && (isPageFullscreen || mobileUi) && videoOrientation === 'portrait' && (
+                <button
+                  className='control-button'
+                  onClick={rotatePortraitVideo}
+                  title='Portrait video: rotate 90°'
+                  aria-label='Rotate video 90°'
+                  aria-pressed={isRotatedFullscreen}
+                >
+                  {Icons.Rotate()}
+                </button>
+              )}
               {pipSupported && (
                 <button
                   className='control-button'
+                  aria-label='Picture in Picture'
                   onClick={() => {
                     const v = getTechVideoEl();
                     if (document.pictureInPictureElement)
@@ -3184,6 +3777,7 @@ export default function VideoJsPlayer({
               {hasAirPlay && (
                 <button
                   className='control-button'
+                  aria-label='AirPlay'
                   onClick={() =>
                     (
                       getTechVideoEl() as any
@@ -3194,7 +3788,12 @@ export default function VideoJsPlayer({
                 </button>
               )}
 
-              <button className='control-button' onClick={toggleFullscreen}>
+              <button
+                className='control-button'
+                onClick={toggleFullscreen}
+                aria-label={mobileUi ? 'Fullscreen' : 'Native Fullscreen'}
+                title={mobileUi ? 'Fullscreen (mobile fit)' : 'Native Fullscreen'}
+              >
                 {isFullscreen ? Icons.Minimize() : Icons.Maximize()}
               </button>
             </div>
@@ -3214,10 +3813,37 @@ export default function VideoJsPlayer({
                 <span className='settings-title'>Settings</span>
               </div>
               <div className='settings-content'>
+                {hongguoCompatibility.available && (
+                  <div className='setting-item'>
+                    <span>Sound but no picture?</span>
+                    <button className='setting-select' disabled={hongguoCompatibility.compatible}
+                      onClick={() => { hongguoCompatibility.activate(); setSettingsOpen(false); }}>
+                      {hongguoCompatibility.compatible ? 'H.264 compatibility active' : 'Use H.264 compatibility'}
+                    </button>
+                  </div>
+                )}
+                {isPageFullscreen && mobileUi && videoOrientation === 'portrait' && (
+                  <div className='setting-item'>
+                    <span>Portrait orientation</span>
+                    <select
+                      className='setting-select'
+                      aria-label='Portrait orientation'
+                      value={portraitFit}
+                      onChange={(event) =>
+                        setPortraitFit(event.target.value as PortraitFitMode)
+                      }
+                    >
+                      <option value='auto'>Auto fit</option>
+                      <option value='upright'>Upright</option>
+                      <option value='rotated'>Rotate 90°</option>
+                    </select>
+                  </div>
+                )}
                 <div className='setting-item'>
                   <span>Speed</span>
                   <select
                     className='setting-select'
+                    aria-label='Playback speed'
                     value={playbackRate}
                     onChange={(e) => {
                       const r = parseFloat(e.target.value);
@@ -3269,40 +3895,54 @@ export default function VideoJsPlayer({
           </div>
         )}
       </div>
+    </div>, portalHost)}
     </div>
   );
 }
 
 const CSS = `
-.player-container { position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; user-select: none; }
+.player-container { --player-safe-top: env(safe-area-inset-top, 0px); --player-safe-right: env(safe-area-inset-right, 0px); --player-safe-bottom: env(safe-area-inset-bottom, 0px); --player-safe-left: env(safe-area-inset-left, 0px); position: relative; width: 100%; height: 100%; background: #000; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; user-select: none; }
+.episode-picture, .episode-slide-card { position: absolute; inset: 0; z-index: 1; }
+.episode-slide-card { z-index: 2; pointer-events: none; overflow: hidden; background: #101216; color: white; }
+.episode-slide-card img, .episode-slide-card canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.episode-slide-card canvas { background: #000; }
+.episode-slide-card span { position: absolute; left: 50%; bottom: 14%; transform: translateX(-50%); background: rgba(0,0,0,.65); padding: .3em .85em; border-radius: 1em; }
+.episode-slide-card[hidden], .episode-slide-card canvas[hidden] { display: none; }
 .video-wrapper { position: absolute; inset: 0; z-index: 1; }
 .video-wrapper .vjs-loading-spinner, .video-wrapper .vjs-big-play-button, .video-wrapper .vjs-error-display, .video-wrapper .vjs-modal-dialog, .video-wrapper .vjs-poster, .video-wrapper .vjs-text-track-display, .video-wrapper .vjs-hidden, .video-wrapper .vjs-control-bar, .video-wrapper .vjs-dock-text, .video-wrapper .vjs-dock-shelf { display: none !important; pointer-events: none !important; }
 .video-wrapper .vjs-tech { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
 .video-wrapper .vjs-tech { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
-.tap-layer { position: absolute; inset: 0; z-index: 5; pointer-events: auto; background: transparent; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.tap-layer { position: absolute; inset: 0; z-index: 5; pointer-events: auto; background: transparent; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
 .player-controls { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; opacity: 0; transition: opacity 0.3s ease; pointer-events: none; z-index: 10; }
 .player-controls.visible { opacity: 1; }
 .player-controls.visible .player-header, .player-controls.visible .player-bottom, .player-controls.visible .settings-popup, .player-controls.visible .settings-overlay, .player-controls.visible .absolute.inset-0.flex > div { pointer-events: auto; }
-.player-header { padding: 20px; background: linear-gradient(to bottom, rgba(0,0,0,0.8) 0%, transparent 100%); display: flex; justify-content: flex-end; align-items: center; }
-.player-bottom { padding: 0 20px 24px; background: linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 100%); display: flex; flex-direction: column; gap: 12px; }
-.control-button { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.9); background: transparent; border: none; cursor: pointer; border-radius: 50%; transition: all 0.2s; }
+.player-header { padding: calc(12px + var(--player-safe-top)) calc(12px + var(--player-safe-right)) 12px calc(12px + var(--player-safe-left)); background: linear-gradient(to bottom, rgba(0,0,0,0.8) 0%, transparent 100%); display: flex; justify-content: flex-end; align-items: center; }
+.player-bottom { padding: 0 calc(12px + var(--player-safe-right)) calc(12px + var(--player-safe-bottom)) calc(12px + var(--player-safe-left)); background: linear-gradient(to top, rgba(0,0,0,0.9) 0%, transparent 100%); display: flex; flex-direction: column; gap: 12px; }
+.control-button { flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.9); background: transparent; border: none; cursor: pointer; border-radius: 50%; transition: background 0.2s, color 0.2s; }
+.control-button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
 .control-button:hover { background: rgba(255,255,255,0.1); color: #fff; }
-.control-button:active { transform: scale(0.95); }
+.control-button[aria-pressed='true'] { color: #93c5fd; background: rgba(59,130,246,0.15); }
+.player-container.videojs-page-fullscreen .tap-layer { touch-action: none; }
+.player-container:fullscreen .tap-layer { touch-action: none; }
+.player-container:-webkit-full-screen .tap-layer { touch-action: none; }
 .progress-bar { height: 24px; display: flex; align-items: center; cursor: pointer; position: relative; touch-action: none; width: 100%; group; }
 .progress-track { width: 100%; height: 4px; background: rgba(255, 255, 255, 0.3); border-radius: 2px; position: relative; overflow: hidden; transition: height 0.2s; }
 .progress-bar:hover .progress-track { height: 6px; }
 .progress-fill { height: 100%; background: #3b82f6; border-radius: 2px; }
 .progress-thumb { position: absolute; top: 50%; width: 12px; height: 12px; background: white; border-radius: 50%; transform: translate(-50%, -50%) scale(0); box-shadow: 0 2px 4px rgba(0,0,0,0.5); pointer-events: none; transition: transform 0.2s; }
 .progress-bar:hover .progress-thumb { transform: translate(-50%, -50%) scale(1); }
-.time-text { color: rgba(255, 255, 255, 0.8); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; }
-.controls-row { display: flex; justify-content: space-between; align-items: center; }
+.time-text { flex: 0 0 auto; white-space: nowrap; color: rgba(255, 255, 255, 0.8); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; }
+.controls-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.controls-primary, .controls-actions { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%; gap: 4px; }
+.controls-primary { gap: 8px; }
+.controls-actions { margin-left: auto; }
 .seek-overlay-container { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; animation: fadeIn 0.2s; }
 .seek-info-pill { background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px); padding: 12px 24px; border-radius: 99px; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,0.1); }
 .seek-time-large { color: #fff; font-size: 20px; font-weight: 700; }
 .settings-overlay { position: absolute; inset: 0; background: transparent; z-index: 50; animation: fadeIn 0.2s; }
-.settings-popup { position: absolute; right: 20px; bottom: 80px; width: 260px; background: rgba(28, 28, 28, 0.95); backdrop-filter: blur(20px); border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 4px 24px rgba(0,0,0,0.5); animation: slideUp 0.2s; }
+.settings-popup { position: absolute; right: calc(12px + var(--player-safe-right)); bottom: calc(80px + var(--player-safe-bottom)); width: 300px; max-width: calc(100% - 24px - var(--player-safe-left) - var(--player-safe-right)); max-height: calc(100% - 92px - var(--player-safe-top) - var(--player-safe-bottom)); overflow: auto; background: rgba(28, 28, 28, 0.95); backdrop-filter: blur(20px); border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 4px 24px rgba(0,0,0,0.5); animation: slideUp 0.2s; }
 .settings-header { padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); font-weight: 600; font-size: 14px; color: #fff; }
-.setting-item { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; color: rgba(255,255,255,0.9); font-size: 14px; cursor: pointer; }
+.setting-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 12px 16px; color: rgba(255,255,255,0.9); font-size: 14px; cursor: pointer; }
 .setting-item:hover { background: rgba(255,255,255,0.05); }
 .setting-select { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: white; padding: 4px 8px; border-radius: 6px; font-size: 12px; outline: none; }
 .toggle-switch { width: 40px; height: 22px; background: rgba(255,255,255,0.2); border-radius: 11px; position: relative; transition: 0.2s; }
@@ -3311,8 +3951,9 @@ const CSS = `
 .toggle-switch.active .toggle-knob { transform: translateX(18px); }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slideUp { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-.videojs-rotated-fullscreen { position: fixed !important; width: 100vh !important; width: 100dvh !important; height: 100vw !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) rotate(90deg) !important; z-index: 99999 !important; background: #000 !important; }
-div:has(.videojs-rotated-fullscreen) { filter: none !important; backdrop-filter: none !important; transform: none !important; transition: none !important; overflow: visible !important; contain: none !important; }
+.videojs-page-fullscreen { position: fixed !important; inset: auto !important; width: var(--player-fullscreen-width, 100vw) !important; height: var(--player-fullscreen-height, 100vh) !important; top: var(--player-fullscreen-top, 0px) !important; left: var(--player-fullscreen-left, 0px) !important; max-width: none !important; max-height: none !important; aspect-ratio: auto !important; transform: var(--player-fullscreen-transform, none) !important; transform-origin: center center !important; border-radius: 0 !important; transition: none !important; overflow: hidden !important; z-index: 99999 !important; background: #000 !important; }
+.videojs-page-fullscreen.videojs-rotated-fullscreen { --player-safe-top: env(safe-area-inset-right, 0px); --player-safe-right: env(safe-area-inset-bottom, 0px); --player-safe-bottom: env(safe-area-inset-left, 0px); --player-safe-left: env(safe-area-inset-top, 0px); }
+
 .double-tap-feedback { position: absolute; top: 0; bottom: 0; width: 35%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; color: rgba(255, 255, 255, 0.9); pointer-events: none; background: rgba(255, 255, 255, 0.1); animation: fadeOut 0.6s ease-out forwards; backdrop-filter: blur(2px); }
 .double-tap-feedback.left { left: 0; border-top-right-radius: 50% 10%; border-bottom-right-radius: 50% 10%; background: radial-gradient(circle at left, rgba(255,255,255,0.2) 0%, transparent 70%); }
 .double-tap-feedback.right { right: 0; border-top-left-radius: 50% 10%; border-bottom-left-radius: 50% 10%; background: radial-gradient(circle at right, rgba(255,255,255,0.2) 0%, transparent 70%); }

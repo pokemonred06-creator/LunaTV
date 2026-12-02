@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthInfoFromCookie } from '@/lib/auth/server';
 import { getAvailableApiSites, getConfig } from '@/lib/config'; // Modified import
 import { getDetailFromApi } from '@/lib/downstream';
+import { EIGHTMOVIE_API } from '@/lib/eightmovie-source';
+import { HONGGUO_API } from '@/lib/hongguo-source';
 
 export const runtime = 'nodejs';
 
@@ -33,6 +35,12 @@ export async function GET(request: NextRequest) {
     }
 
     const result = await getDetailFromApi(apiSite, id);
+
+    if (apiSite.api === HONGGUO_API || apiSite.api === EIGHTMOVIE_API) {
+      return NextResponse.json(result, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
 
     // 修复图片 Referrer 问题
     if (result.poster && result.poster.includes('doubanio.com')) {

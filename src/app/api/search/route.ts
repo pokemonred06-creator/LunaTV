@@ -7,6 +7,10 @@ import { isOwnerUsername } from '@/lib/auth/shared';
 import { getAvailableApiSites, getConfig } from '@/lib/config';
 import { searchFromApi } from '@/lib/downstream';
 import {
+  isShortDramaSearchResult,
+  SHORT_DRAMA_SEARCH_SCOPE,
+} from '@/lib/short-drama-search';
+import {
   converter as OPENCC_CONVERTER,
   isBlocked,
   shouldFilterItem,
@@ -37,6 +41,7 @@ export async function GET(request: NextRequest) {
   // 2. INPUT VALIDATION
   const { searchParams } = new URL(request.url);
   const rawQuery = searchParams.get('q');
+  const shortDramaOnly = searchParams.get('scope') === SHORT_DRAMA_SEARCH_SCOPE;
 
   // Trim first to prevent whitespace padding attacks
   const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
@@ -87,8 +92,8 @@ export async function GET(request: NextRequest) {
 
   // 6. FETCH & CAP DOWNSTREAM SITES
   const rawApiSites = await getAvailableApiSites(authInfo.username);
-  // Cap at 20 sites to prevent fan-out DoS issues
-  const apiSites = rawApiSites.slice(0, 20);
+  // Bound fan-out without silently omitting the configured short-drama providers.
+  const apiSites = rawApiSites.slice(0, 50);
 
   // 7. CONCURRENT SEARCH EXECUTION
   const searchPromises = apiSites.map(async (site) => {
@@ -98,7 +103,7 @@ export async function GET(request: NextRequest) {
     if (request.signal.aborted) controller.abort();
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([
+      const results = await Promise.race([
         searchFromApi(site, convertedQuery, { signal: controller.signal }),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
@@ -107,6 +112,9 @@ export async function GET(request: NextRequest) {
           }, 20000);
         }),
       ]);
+      return shortDramaOnly
+        ? results.filter((item) => isShortDramaSearchResult(site, item))
+        : results;
     } catch (err) {
       console.warn(`Search failed for ${site.name}:`, err);
       return [];

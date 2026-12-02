@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getConfig } from '@/lib/config';
+import {
+  isEightMovieHotlinkImage,
+  isEightMoviePosterUrl,
+} from '@/lib/eightmovie-image';
 import { guardedFetch } from '@/lib/guarded-fetch';
 import { safeImageResponse } from '@/lib/safe-image';
 import { validateSafeUrl } from '@/lib/ssrf-guard';
@@ -52,6 +56,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse('Invalid URL', { status: 400 });
   }
 
+  const eightMoviePoster = isEightMoviePosterUrl(url);
   let targetUrl = url;
   const upstreamHeaders: Record<string, string> = {
     'User-Agent':
@@ -83,6 +88,8 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  if (eightMoviePoster) upstreamHeaders.Referer = 'https://www.8movie.com/';
+
   try {
     const upstreamRes = await fetchWithValidatedRedirects(
       targetUrl,
@@ -96,6 +103,16 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    if (eightMoviePoster && isEightMovieHotlinkImage(upstreamRes.url)) {
+      await upstreamRes.body?.cancel();
+      return new NextResponse('EightMovie rejected the poster request', {
+        status: 502,
+        headers: {
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
     return safeImageResponse(upstreamRes);
   } catch (e: unknown) {
     const errorMessage = e instanceof Error ? e.message : String(e);

@@ -1,6 +1,11 @@
 import { db } from '@/lib/db';
 
 import { AdminConfig, ApiSite, LiveCfg, SiteConfig } from './admin.types';
+import {
+  HONGGUO_API,
+  HONGGUO_SOURCE_KEY,
+  hongguoEnabled,
+} from './hongguo-source';
 
 // --- Interfaces for the JSON File Structure ---
 
@@ -453,7 +458,30 @@ export async function getCacheTime(): Promise<number> {
 
 export async function getAvailableApiSites(user?: string): Promise<ApiSite[]> {
   const config = await getConfig();
-  const allApiSites = config.SourceConfig.filter((s) => !s.disabled);
+  const enabled = hongguoEnabled();
+  const configuredHongguo = config.SourceConfig.find(
+    (site) => site.key === HONGGUO_SOURCE_KEY,
+  );
+  // Keep the built-in provider inside the same source ACLs as ordinary sites.
+  // Its reserved key cannot be duplicated, and an administrator can disable it
+  // with a stored source entry without changing the backend configuration.
+  const candidates = enabled
+    ? [
+        {
+          key: HONGGUO_SOURCE_KEY,
+          name: '紅果短劇',
+          api: HONGGUO_API,
+          from: 'config' as const,
+          disabled: configuredHongguo?.disabled ?? false,
+        },
+        ...config.SourceConfig.filter(
+          (site) => site.key !== HONGGUO_SOURCE_KEY,
+        ),
+      ]
+    : config.SourceConfig.filter(
+        (site) => site.key !== HONGGUO_SOURCE_KEY || site.api !== HONGGUO_API,
+      );
+  const allApiSites = candidates.filter((site) => !site.disabled);
 
   if (!user) return allApiSites;
 

@@ -143,6 +143,15 @@ export default tseslint.config(
     },
   },
 
+  {
+    files: ['**/__tests__/**/*.{js,jsx,ts,tsx}'],
+    languageOptions: { globals: globals.jest },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      'no-redeclare': ['error', { builtinGlobals: false }],
+    },
+  },
+
   // Node-oriented configs and scripts
   {
     files: [

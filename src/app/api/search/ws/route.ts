@@ -151,7 +151,8 @@ export async function GET(request: NextRequest) {
       }
 
       const rawApiSites = await getAvailableApiSites(authInfo.username);
-      const apiSites = rawApiSites.slice(0, 20);
+      // Keep the same bounded provider coverage as the JSON fallback.
+      const apiSites = rawApiSites.slice(0, 50);
 
       send({ type: 'start', totalSources: apiSites.length });
 

@@ -1,9 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-
 import { API_CONFIG, ApiSite, getConfig } from '@/lib/config';
 import { getCachedSearchPage, setCachedSearchPage } from '@/lib/search-cache';
 import { SearchResult } from '@/lib/types';
 import { cleanHtmlTags } from '@/lib/utils';
+
+import { EIGHTMOVIE_API, EIGHTMOVIE_SOURCE_KEY } from './eightmovie-source';
+import {
+  HONGGUO_API,
+  HONGGUO_SOURCE_KEY,
+  hongguoEnabled,
+} from './hongguo-source';
+import {
+  hasYouzhiShortDramaCategories,
+  isYouzhiShortDramaCategory,
+} from './short-drama-search';
 
 interface ApiSearchItem {
   vod_id: string;
@@ -16,6 +26,7 @@ interface ApiSearchItem {
   vod_content?: string;
   vod_douban_id?: number;
   type_name?: string;
+  type_id?: string | number;
 }
 
 function isPlayableM3u8(url: string): boolean {
@@ -44,7 +55,14 @@ async function searchWithCache(
 ): Promise<{ results: SearchResult[]; pageCount?: number }> {
   if (signal?.aborted) return { results: [] };
   // 1. Check Cache
-  const cached = await getCachedSearchPage(apiSite.key, query, page);
+  const youzhi = hasYouzhiShortDramaCategories(apiSite.api);
+  const categorySchema = youzhi ? 'youzhi-v1' : undefined;
+  const cached = await getCachedSearchPage(
+    apiSite.key,
+    query,
+    page,
+    categorySchema,
+  );
   if (signal?.aborted) return { results: [] };
   if (cached) {
     if (cached.status === 'ok') {
@@ -76,7 +94,15 @@ async function searchWithCache(
 
     if (!response.ok) {
       if (response.status === 403) {
-        await setCachedSearchPage(apiSite.key, query, page, 'forbidden', []);
+        await setCachedSearchPage(
+          apiSite.key,
+          query,
+          page,
+          'forbidden',
+          [],
+          undefined,
+          categorySchema,
+        );
       }
       return { results: [] };
     }
@@ -133,6 +159,9 @@ async function searchWithCache(
           : 'unknown',
         desc: cleanHtmlTags(item.vod_content || ''),
         type_name: item.type_name,
+        ...(youzhi && isYouzhiShortDramaCategory(item.type_id)
+          ? { is_short_drama: true }
+          : {}),
         douban_id: item.vod_douban_id,
       };
     });
@@ -149,6 +178,7 @@ async function searchWithCache(
       'ok',
       results,
       pageCount,
+      categorySchema,
     );
     return { results, pageCount };
   } catch (error: any) {
@@ -163,7 +193,15 @@ async function searchWithCache(
 
     // Only cache 'timeout' if it was the SYSTEM timeout (8s), NOT user cancellation
     if (isSystemError && !isUserAbort) {
-      await setCachedSearchPage(apiSite.key, query, page, 'timeout', []);
+      await setCachedSearchPage(
+        apiSite.key,
+        query,
+        page,
+        'timeout',
+        [],
+        undefined,
+        categorySchema,
+      );
     }
 
     return { results: [] };
@@ -185,6 +223,18 @@ export async function searchFromApi(
   query: string,
   options?: SearchOptions,
 ): Promise<SearchResult[]> {
+  if (apiSite.key === EIGHTMOVIE_SOURCE_KEY && apiSite.api === EIGHTMOVIE_API) {
+    const { searchEightMovie } = await import('./eightmovie');
+    return searchEightMovie(query, options);
+  }
+  if (
+    apiSite.key === HONGGUO_SOURCE_KEY &&
+    apiSite.api === HONGGUO_API &&
+    hongguoEnabled()
+  ) {
+    const { searchHongguo } = await import('./hongguo');
+    return searchHongguo(query, options);
+  }
   try {
     const apiBaseUrl = apiSite.api;
     const apiUrl =
@@ -257,6 +307,18 @@ export async function getDetailFromApi(
   apiSite: ApiSite,
   id: string,
 ): Promise<SearchResult> {
+  if (apiSite.key === EIGHTMOVIE_SOURCE_KEY && apiSite.api === EIGHTMOVIE_API) {
+    const { getEightMovieDetail } = await import('./eightmovie');
+    return getEightMovieDetail(id);
+  }
+  if (
+    apiSite.key === HONGGUO_SOURCE_KEY &&
+    apiSite.api === HONGGUO_API &&
+    hongguoEnabled()
+  ) {
+    const { getHongguoDetail } = await import('./hongguo');
+    return getHongguoDetail(id);
+  }
   const buildDetailCandidateUrls = (
     apiBase: string,
     vodId: string,
@@ -295,7 +357,8 @@ export async function getDetailFromApi(
 
   // Check Cache First
   const cached = await getCachedDetail(apiSite.key, id);
-  if (cached && cached.status === 'ok' && cached.data.length > 0) {
+  if (cached && cached.status === 'ok' && cached.data.length > 0 &&
+      (!hasYouzhiShortDramaCategories(apiSite.api) || apiSite.detail || cached.data[0].is_short_drama !== undefined)) {
     return cached.data[0];
   }
 
@@ -401,6 +464,9 @@ export async function getDetailFromApi(
         : 'unknown',
       desc: cleanHtmlTags(videoDetail.vod_content),
       type_name: videoDetail.type_name,
+      ...(hasYouzhiShortDramaCategories(apiSite.api) ? {
+        is_short_drama: isYouzhiShortDramaCategory(videoDetail.type_id),
+      } : {}),
       douban_id: videoDetail.vod_douban_id,
     };
 

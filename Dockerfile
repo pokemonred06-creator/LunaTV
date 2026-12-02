@@ -16,7 +16,7 @@ WORKDIR /app
 # 复制 package.json 和 lock 文件
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 ENV PNPM_DISABLE_SELF_UPDATE_CHECK=1
-RUN npm install -g pnpm@12.15.0
+RUN npm install -g pnpm@12.16.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 # Aggressively clean any pre-existing artifacts just in case
@@ -30,7 +30,7 @@ FROM base AS builder
 WORKDIR /app
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 ENV PNPM_DISABLE_SELF_UPDATE_CHECK=1
-RUN npm install -g pnpm@12.15.0
+RUN npm install -g pnpm@12.16.1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 

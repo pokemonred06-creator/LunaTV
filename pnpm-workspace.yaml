@@ -11,11 +11,23 @@ overrides:
   sharp: 0.35.5
   source-map-js: 1.2.2
   webpack: 5.112.2
-  eslint-plugin-react>eslint: 10.13.0
-  eslint-plugin-import>eslint: 10.13.0
-  eslint-plugin-jsx-a11y>eslint: 10.13.0
+  '@vercel/cli-config>zod': 4.6.7
 
 minimumReleaseAgeExclude:
-  - '@next/eslint-plugin-next@16.4.3'
-  - eslint-config-next@16.4.3
+  - '@next/eslint-plugin-next@16.4.4'
+  - eslint-config-next@16.4.4
   - webpack@5.112.2
+  - '@next/env@16.4.4'
+  - '@next/swc-darwin-arm64@16.4.4'
+  - '@next/swc-darwin-x64@16.4.4'
+  - '@next/swc-linux-arm64-gnu@16.4.4'
+  - '@next/swc-linux-arm64-musl@16.4.4'
+  - '@next/swc-linux-x64-gnu@16.4.4'
+  - '@next/swc-linux-x64-musl@16.4.4'
+  - '@next/swc-win32-arm64-msvc@16.4.4'
+  - '@next/swc-win32-x64-msvc@16.4.4'
+  - '@upstash/redis@1.41.0'
+  - next@16.4.4
+
+# Reject unsupported peers instead of disguising conflicts with overrides.
+strictPeerDependencies: true

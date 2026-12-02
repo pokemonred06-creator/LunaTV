@@ -1,8 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-
-import { isForcedMobile } from '@/lib/utils'; // Assuming this checks window.innerWidth
+import { useMobileUi } from '@/lib/use-mobile-ui';
 
 import { BackButton } from './BackButton';
 import { LanguageToggle } from './LanguageToggle';
@@ -18,21 +16,9 @@ interface PageLayoutProps {
 }
 
 const PageLayout = ({ children, activePath = '/' }: PageLayoutProps) => {
-  // Default to false to match Server Side Rendering (SSR)
-  const [forcedMobile, setForcedMobile] = useState(false);
-
-  // Sync state after mount to avoid Hydration Mismatch
-  useEffect(() => {
-    // If your isForcedMobile() is just "window.innerWidth < 768",
-    // you might not even need this state and could rely purely on CSS 'md:'.
-    // We keep it here in case you have complex logic (e.g. user preference override).
-    setForcedMobile(isForcedMobile());
-
-    // Optional: Add resize listener if 'forcedMobile' depends on window width
-    const handleResize = () => setForcedMobile(isForcedMobile());
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  // Share the player breakpoint and private-browser-safe mobile override.
+  // A narrow Duo split window needs the same spacing as an ordinary phone.
+  const forcedMobile = useMobileUi();
 
   // Helper: Are we effectively in desktop mode?
   // We use CSS 'md:' for the base truth, but this bool helps with conditional rendering
@@ -100,6 +86,9 @@ const PageLayout = ({ children, activePath = '/' }: PageLayoutProps) => {
             `}
             style={{
               // Safe area padding for mobile bottom nav
+              marginTop: isDesktopMode ? undefined : 'calc(48px + env(safe-area-inset-top))',
+              paddingLeft: isDesktopMode ? undefined : 'env(safe-area-inset-left, 0px)',
+              paddingRight: isDesktopMode ? undefined : 'env(safe-area-inset-right, 0px)',
               paddingBottom: isDesktopMode
                 ? '0px'
                 : 'calc(4rem + env(safe-area-inset-bottom))',

@@ -25,6 +25,7 @@ import {
 } from 'react';
 
 import { useLanguage } from './LanguageProvider';
+import ShortDramaIcon from './ShortDramaIcon';
 import { useSite } from './SiteProvider';
 
 interface SidebarContextType {
@@ -151,6 +152,11 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
       icon: Tv,
       label: '剧集',
       href: '/douban?type=tv',
+    },
+    {
+      icon: ShortDramaIcon,
+      label: '短劇',
+      href: '/short-drama',
     },
     {
       icon: Cat,
@@ -361,7 +367,7 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
                       </div>
                       {!isCollapsed && (
                         <span className='text-sm whitespace-nowrap transition-opacity duration-200'>
-                          {convert(item.label)}
+                          {item.href === '/short-drama' ? item.label : convert(item.label)}
                         </span>
                       )}
                     </Link>

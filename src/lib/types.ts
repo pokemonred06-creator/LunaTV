@@ -29,6 +29,9 @@ export interface Favorite {
 
 // 搜索结果数据结构
 export interface SearchResult {
+  is_short_drama?: boolean;
+  episode_subtitles?: string[];
+  episode_count?: number;
   id: string;
   title: string;
   poster: string;
@@ -41,6 +44,29 @@ export interface SearchResult {
   desc?: string;
   type_name?: string;
   douban_id?: number;
+  season_index?: number;
+  is_multi_season?: boolean;
+}
+
+// Official Hongguo same-series catalog. Availability is not inferred from titles
+// or trailer URLs, and these entries do not contain resolved playback media.
+export interface HongguoSeason {
+  id: string;
+  source: string;
+  title: string;
+  poster: string;
+  label: string;
+  subtitle: string;
+  season_index?: number;
+  episode_count: number;
+  playable: boolean;
+  upcoming: boolean;
+  is_current: boolean;
+}
+
+export interface HongguoSeasonCatalog {
+  current_series_id: string;
+  items: HongguoSeason[];
 }
 
 // 豆瓣数据结构

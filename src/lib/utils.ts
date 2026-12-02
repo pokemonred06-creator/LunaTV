@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as he from 'he';
 
+import { normalizeEightMoviePoster } from '@/lib/eightmovie-image';
 import { getVodProxyUrl } from '@/lib/vod-playback';
 
 function getDoubanImageProxyConfig(): {
@@ -44,6 +45,8 @@ function getDoubanImageProxyConfig(): {
  */
 export function processImageUrl(originalUrl: string): string {
   if (!originalUrl) return originalUrl;
+  const eightMoviePoster = normalizeEightMoviePoster(originalUrl);
+  if (eightMoviePoster) return eightMoviePoster;
 
   // Domains known to block CORS - always proxy these
   const corsBlockedDomains = ['dytt-img.com', 'tyyswimg.com', 'vip.lz-cdn'];
@@ -410,6 +413,67 @@ export async function probeStreamStatus(
   }
 }
 
+/** Measure a bounded sample, not an HLS manifest or an inferred resolution. */
+async function probeHongguoMp4(
+  url: string,
+  signal?: AbortSignal,
+): Promise<{ quality: string; loadSpeed: string; pingTime: number }> {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) controller.abort();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    const start = performance.now();
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-65535' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const headersAt = performance.now();
+    reader = response.body?.getReader();
+    if (
+      !response.ok ||
+      !/^video\/mp4(?:;|$)/i.test(response.headers.get('content-type') || '') ||
+      !reader
+    ) {
+      throw new Error(
+        'Stream probe failed - source unreachable or invalid MP4',
+      );
+    }
+    let size = 0;
+    while (size < 65536) {
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += Math.min(value.byteLength, 65536 - size);
+    }
+    if (controller.signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (!size) throw new Error('Stream probe failed - empty MP4 sample');
+    const elapsed = Math.max(performance.now() - headersAt, 1);
+    const speedKBps = size / 1024 / (elapsed / 1000);
+    return {
+      quality: 'MP4',
+      loadSpeed:
+        speedKBps >= 1024
+          ? `${(speedKBps / 1024).toFixed(1)} MB/s`
+          : `${speedKBps.toFixed(1)} KB/s`,
+      pingTime: Math.round(headersAt - start),
+    };
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', onAbort);
+    await reader?.cancel().catch(() => {});
+  }
+}
+
 /**
  * 从m3u8地址获取视频质量等级和网络信息
  * 使用混合策略：先尝试快速M3U8文本解析，如果没有分辨率标签则回退到HLS.js方法
@@ -428,6 +492,12 @@ export async function getVideoResolutionFromM3u8(
   // Check if aborted before starting
   if (options?.signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
+  }
+
+  // Only the canonical authenticated built-in bridge is an MP4 sample probe.
+  // Other source URLs retain their existing HLS measurement behavior.
+  if (/^\/api\/hongguo\/media\/\d+\/\d+\.mp4$/.test(m3u8Url)) {
+    return probeHongguoMp4(m3u8Url, options?.signal);
   }
 
   // 先进行轻量级连通性探测 (Stage 1)

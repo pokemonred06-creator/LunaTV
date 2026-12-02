@@ -98,7 +98,11 @@ html.dark {
 html,
 body {
   min-height: 100vh;
-  /* Prevent horizontal scroll if content overflows, but don't restrict vertical */
+}
+
+html {
+  /* Keep horizontal clipping on the root. Applying it to body creates a second
+     scroll container whose overscroll rule traps swipes over the content. */
   overflow-x: hidden;
   /* 阻止 iOS Safari 拉动回弹 */
   overscroll-behavior: none;

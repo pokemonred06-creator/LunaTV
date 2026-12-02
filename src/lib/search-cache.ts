@@ -85,7 +85,10 @@ function makeSearchCacheKey(
   sourceKey: string,
   query: string,
   page: number,
+  categorySchema?: 'youzhi-v1',
 ): string {
+  if (categorySchema)
+    return `cache:search:${categorySchema}:${sourceKey}::${query.trim()}::${page}`;
   return `cache:search:${sourceKey}::${query.trim()}::${page}`;
 }
 
@@ -96,8 +99,9 @@ export async function getCachedSearchPage(
   sourceKey: string,
   query: string,
   page: number,
+  categorySchema?: 'youzhi-v1',
 ): Promise<CachedPageEntry | null> {
-  const key = makeSearchCacheKey(sourceKey, query, page);
+  const key = makeSearchCacheKey(sourceKey, query, page, categorySchema);
 
   // 1. L1 Cache (Memory)
   const entry = SEARCH_CACHE.get(key);
@@ -136,6 +140,7 @@ export async function setCachedSearchPage(
   status: CachedPageStatus,
   data: SearchResult[],
   pageCount?: number,
+  categorySchema?: 'youzhi-v1',
 ): Promise<void> {
   // 惰性启动自动清理
   ensureAutoCleanupStarted();
@@ -143,7 +148,7 @@ export async function setCachedSearchPage(
   const now = Date.now();
   const ttlSeconds = await getSearchCacheTtlSeconds();
   const expiresAt = now + ttlSeconds * 1000;
-  const key = makeSearchCacheKey(sourceKey, query, page);
+  const key = makeSearchCacheKey(sourceKey, query, page, categorySchema);
   const entry: CachedPageEntry = {
     expiresAt,
     status,

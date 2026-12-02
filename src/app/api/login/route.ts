@@ -11,11 +11,8 @@ export const runtime = 'nodejs';
 // 读取存储类型环境变量，默认 localstorage
 const STORAGE_TYPE =
   (process.env.NEXT_PUBLIC_STORAGE_TYPE as
-    | 'localstorage'
-    | 'redis'
-    | 'upstash'
-    | 'kvrocks'
-    | undefined) || 'localstorage';
+    'localstorage' | 'redis' | 'upstash' | 'kvrocks' | undefined) ||
+  'localstorage';
 // 生成认证Cookie（带签名）
 async function generateAuthCookie(
   username?: string,
@@ -74,7 +71,7 @@ export async function POST(req: NextRequest) {
           path: '/',
           expires: new Date(0),
           sameSite: 'lax',
-          httpOnly: true,
+          httpOnly: false,
           secure: process.env.NODE_ENV === 'production',
         });
         return response;
@@ -147,7 +144,7 @@ export async function POST(req: NextRequest) {
         path: '/',
         expires,
         sameSite: 'lax',
-        httpOnly: true,
+        httpOnly: false, // PWA compabitility
         secure: isSecure,
       });
 
@@ -223,7 +220,7 @@ export async function POST(req: NextRequest) {
         path: '/',
         expires,
         sameSite: 'lax',
-        httpOnly: true,
+        httpOnly: false,
         secure: isSecure,
       });
 
@@ -253,38 +250,49 @@ export async function POST(req: NextRequest) {
     }
 
     console.log('[Login] Checking DB for user:', lowerUsername);
-    const config = await getConfig();
-    const user = config.UserConfig.Users.find(
-      (u) => u.username.toLowerCase() === lowerUsername,
-    );
-    if (user && user.banned) {
-      return NextResponse.json({ error: '用户被封禁' }, { status: 401 });
-    }
 
     // 校验用户密码
     try {
-      const pass = await db.verifyUser(lowerUsername, password);
-      console.log('[Login] DB verifyUser result:', pass);
+      // The session must belong to the exact account whose credentials verified;
+      // case-folding here would let "Alice" log in as a different "alice".
+      let canonicalUsername: string | null = null;
+      if (await db.verifyUser(lowerUsername, password)) {
+        canonicalUsername = lowerUsername;
+      } else if (
+        username !== lowerUsername &&
+        (await db.verifyUser(username, password))
+      ) {
+        canonicalUsername = username;
+      }
 
-      if (!pass) {
-        // Fallback
-        const passOriginal = await db.verifyUser(username, password);
-        console.log('[Login] DB verifyUser(original) result:', passOriginal);
-        if (!passOriginal) {
-          return NextResponse.json(
-            { error: '用户名或密码错误' },
-            { status: 401 },
-          );
-        }
+      if (!canonicalUsername) {
+        return NextResponse.json(
+          { error: '用户名或密码错误' },
+          { status: 401 },
+        );
+      }
+
+      const config = await getConfig();
+      const user = config.UserConfig.Users.find(
+        (u) => u.username === canonicalUsername,
+      );
+      if (!user) {
+        return NextResponse.json(
+          { error: '用户名或密码错误' },
+          { status: 401 },
+        );
+      }
+      if (user.banned) {
+        return NextResponse.json({ error: '用户被封禁' }, { status: 401 });
       }
 
       console.log('[Login] DB Success');
       // 验证成功，设置认证cookie
       const response = NextResponse.json({ ok: true });
       const cookieValue = await generateAuthCookie(
-        lowerUsername,
+        canonicalUsername,
         password,
-        user?.role || 'user',
+        user.role || 'user',
       );
       const expires = new Date();
       expires.setDate(expires.getDate() + 7); // 7天过期
@@ -293,7 +301,7 @@ export async function POST(req: NextRequest) {
         path: '/',
         expires,
         sameSite: 'lax',
-        httpOnly: true,
+        httpOnly: false,
         secure:
           process.env.NODE_ENV === 'production' &&
           process.env.DISABLE_SECURE_COOKIES !== 'true',
@@ -304,8 +312,8 @@ export async function POST(req: NextRequest) {
         'auth-user',
         encodeURIComponent(
           JSON.stringify({
-            username: lowerUsername,
-            role: user?.role || 'user',
+            username: canonicalUsername,
+            role: user.role || 'user',
             disableYellowFilter: user?.disableYellowFilter,
           }),
         ),
