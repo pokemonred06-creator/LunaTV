@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthInfoFromCookie } from '@/lib/auth/server';
 import { getAvailableApiSites } from '@/lib/config';
 import { fetchHongguoCore, getHongguoDetail, HongguoError, resolveHongguoMedia, validHongguoId } from '@/lib/hongguo';
-import { serveHongguoCompatibility } from '@/lib/hongguo-compatibility';
 import { hongguoPlaybackMessage } from '@/lib/hongguo-playback-errors';
 import { HONGGUO_API, HONGGUO_SOURCE_KEY } from '@/lib/hongguo-source';
 
@@ -30,8 +29,15 @@ async function media(request: NextRequest, context: Context) {
     const detail = await getHongguoDetail(params.seriesId, { signal: request.signal });
     if (!detail.episodes.includes(`/api/hongguo/media/${params.seriesId}/${vid}.mp4`))
       return NextResponse.json({ error: '找不到可播放的集數' }, { status: 404, headers: privateHeaders });
-    if (request.nextUrl.searchParams.get('compat') === 'h264')
-      return await serveHongguoCompatibility(request, params.seriesId, vid);
+    // Stale clients must never cause server-side codec conversion.
+    if (request.nextUrl.searchParams.has('compat')) {
+      if (request.method === 'HEAD')
+        return new Response(null, { status: 410, headers: privateHeaders });
+      return NextResponse.json(
+        { error: '紅果只支援裝置直接播放，請重新載入播放器。', code: 'DIRECT_PLAY_REQUIRED' },
+        { status: 410, headers: privateHeaders },
+      );
+    }
     const path = await resolveHongguoMedia(params.seriesId, vid, request.signal);
     const upstreamHeaders = new Headers();
     if (range) upstreamHeaders.set('Range', range);

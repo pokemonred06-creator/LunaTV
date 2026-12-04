@@ -44,12 +44,12 @@ ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["/app/start.sh"]
 
 FROM ${GO_IMAGE} AS hongguo-builder
-ARG HONGGUO_VERSION=v0.2.186
-ARG HONGGUO_COMMIT=377996051c6e35fde27c7398aca64a73b8e017db
+# Upstream #114 restores complete episode directories after v0.2.187.
+ARG HONGGUO_COMMIT=912f7e8ac650281a8c1730dceea21409e0c90199
 WORKDIR /build
 RUN apk add --no-cache git \
     && git init -q \
-    && git fetch --depth=1 https://github.com/aston314/hongguo-tv.git "refs/tags/${HONGGUO_VERSION}" \
+    && git fetch --depth=1 https://github.com/aston314/hongguo-tv.git "$HONGGUO_COMMIT" \
     && git checkout --quiet --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "$HONGGUO_COMMIT" \
     && CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o /hongguo-core ./core/cmd/hongguotv

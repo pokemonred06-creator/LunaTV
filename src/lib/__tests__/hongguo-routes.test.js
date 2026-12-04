@@ -6,13 +6,11 @@ import { getAuthInfoFromCookie } from '@/lib/auth/server';
 import { isOwnerUsername } from '@/lib/auth/shared';
 import { getAvailableApiSites, getConfig } from '@/lib/config';
 import { browseHongguo, fetchHongguoCore, getHongguoDetail, HongguoError, resolveHongguoMedia } from '@/lib/hongguo';
-import { serveHongguoCompatibility } from '@/lib/hongguo-compatibility';
 import { isBlocked, shouldFilterItem } from '@/lib/yellow-filter';
 
 import { GET as media, HEAD as head } from '@/app/api/hongguo/media/[seriesId]/[vid]/route';
 import { GET as list } from '@/app/api/hongguo/route';
 
-jest.mock('@/lib/hongguo-compatibility', () => ({ serveHongguoCompatibility: jest.fn() }));
 jest.mock('server-only', () => ({}));
 jest.mock('@/lib/auth/server', () => ({ getAuthInfoFromCookie: jest.fn() }));
 jest.mock('@/lib/auth/shared', () => ({ isOwnerUsername: jest.fn() }));
@@ -182,7 +180,7 @@ test('does not serve unexpected HTML from the media bridge', async () => {
 });
 
 
-test('H264 compatibility retains authentication, ACL and exact membership gates', async () => {
+test('retired compatibility still respects authentication, ACL and exact membership', async () => {
   const req = request(mediaUrl + '?compat=h264');
   getAuthInfoFromCookie.mockResolvedValueOnce(null);
   expect((await media(req, context())).status).toBe(401);
@@ -190,9 +188,28 @@ test('H264 compatibility retains authentication, ACL and exact membership gates'
   expect((await media(req, context())).status).toBe(403);
   getHongguoDetail.mockResolvedValueOnce({ episodes: [] });
   expect((await media(req, context())).status).toBe(404);
-  expect(serveHongguoCompatibility).not.toHaveBeenCalled();
-  serveHongguoCompatibility.mockResolvedValue(new Response('compatible'));
-  expect(await (await media(req, context())).text()).toBe('compatible');
-  expect(serveHongguoCompatibility).toHaveBeenCalledWith(req, series, vid);
   expect(resolveHongguoMedia).not.toHaveBeenCalled();
+});
+
+test('legacy server conversion is gone for GET and HEAD', async () => {
+  const legacy = mediaUrl + '?compat=h264';
+  const response = await media(request(legacy), context());
+  expect(response.status).toBe(410);
+  expect(await response.json()).toMatchObject({ code: 'DIRECT_PLAY_REQUIRED' });
+  expect((await head(request(legacy, { method: 'HEAD' }), context())).status).toBe(410);
+  expect(resolveHongguoMedia).not.toHaveBeenCalled();
+  expect(fetchHongguoCore).not.toHaveBeenCalled();
+});
+
+test.each(['avc1', 'hvc1', 'av01'])('streams %s sample bytes without changing them', async (fourcc) => {
+  const input = new TextEncoder().encode('fixture-' + fourcc);
+  fetchHongguoCore.mockResolvedValueOnce(new Response(input, {
+    status: 206, headers: { 'Content-Type': 'video/mp4',
+      'Content-Range': `bytes 0-${input.length - 1}/800`, 'Content-Length': String(input.length) },
+  }));
+  const req = request(mediaUrl + '?t=2', { headers: { range: `bytes=0-${input.length - 1}` } });
+  const response = await media(req, context());
+  expect(response.status).toBe(206);
+  expect(response.headers.get('x-lunatv-video-codec')).toBeNull();
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(input);
 });

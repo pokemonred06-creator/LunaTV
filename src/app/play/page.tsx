@@ -2041,8 +2041,10 @@ function PlayPageClient() {
 
                       if (currentSourceRef.current === 'hongguo') {
                         setEpisodeError(code === 3
-                          ? '紅果影片解碼失敗，請重試或切換集數／播放源。'
-                          : '紅果影片載入失敗，請重試或切換集數／播放源。');
+                          ? '紅果影片解碼失敗，請確認裝置支援此影片格式，或切換播放源。'
+                          : code === 4
+                            ? '紅果影片載入失敗，請確認播放器支援來源格式，或重試／切換播放源。'
+                            : '紅果影片載入失敗，請重試或切換集數／播放源。');
                         setVideoUrl('');
                         return;
                       }

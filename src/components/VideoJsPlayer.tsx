@@ -31,7 +31,6 @@ import {
 import { installPlayerSubtitle } from '@/lib/player-subtitles';
 import { createVideoMetadataOwner, VideoMetadataOwner } from '@/lib/player-video-metadata';
 import { readPlayerViewport, subscribePlayerViewport } from '@/lib/player-viewport';
-import { useHongguoCompatibility } from '@/lib/use-hongguo-compatibility';
 import { useMobileUi } from '@/lib/use-mobile-ui';
 
 import { useLanguage } from '@/components/LanguageProvider';
@@ -1682,17 +1681,14 @@ export default function VideoJsPlayer({
     return p.el()?.querySelector('video') as HTMLVideoElement | null;
   }, []);
 
-  const hongguoCompatibility = useHongguoCompatibility(url, shortDrama, getTechVideoEl, playerReady, techEpoch);
   useEffect(() => {
     const player = playerRef.current;
     if (!playerReady || !player || player.isDisposed() || !subtitleUrl) return;
     return installPlayerSubtitle(player, subtitleUrl);
   }, [playerReady, techEpoch, url, subtitleUrl]);
-  const recoverHongguoError = hongguoCompatibility.recoverError;
   const reportPlaybackError = useCallback((error: unknown) => {
-    if (recoverHongguoError(error)) return;
     callbacksRef.current.onError?.(error);
-  }, [recoverHongguoError]);
+  }, []);
 
   const detectLiveRuntime = useCallback(
     (
@@ -1963,7 +1959,7 @@ export default function VideoJsPlayer({
 
   useCasShader(
     playerReady,
-    casEnabled && !hongguoCompatibility.compatible,
+    casEnabled,
     getTechVideoEl,
     isPiPActive,
     debug,
@@ -1975,11 +1971,10 @@ export default function VideoJsPlayer({
     ((videoEl: HTMLVideoElement, sourceUrl: string) => void) | null
   >(null);
 
-  const playbackUrl = hongguoCompatibility.playbackUrl;
   const finalUrl = useMemo(() => {
-    if (!playbackUrl || !reloadTrigger || reloadTrigger <= 0) return playbackUrl;
-    return `${playbackUrl}${playbackUrl.includes('?') ? '&' : '?'}t=${reloadTrigger}`;
-  }, [playbackUrl, reloadTrigger]);
+    if (!url || !reloadTrigger || reloadTrigger <= 0) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}t=${reloadTrigger}`;
+  }, [url, reloadTrigger]);
 
   // A source/layout transition invalidates every pointer baseline and pending
   // double tap, but must not reset the user's playback rate or shortcut values.
@@ -3411,12 +3406,6 @@ export default function VideoJsPlayer({
     >
       <div ref={pictureRef} className='episode-picture'>
       <div ref={videoWrapperRef} className='video-wrapper' />
-      {hongguoCompatibility.preparing && (
-        <div role='status' style={{ position: 'absolute', top: '40%', width: '100%', textAlign: 'center', color: 'white', zIndex: 5, pointerEvents: 'none' }}>
-          Preparing H.264 compatibility video…
-        </div>
-      )}
-
       {autoplayBlocked && poster && (
         <div
           className='absolute inset-0 pointer-events-none bg-black/80 bg-contain bg-center bg-no-repeat'
@@ -3813,15 +3802,6 @@ export default function VideoJsPlayer({
                 <span className='settings-title'>Settings</span>
               </div>
               <div className='settings-content'>
-                {hongguoCompatibility.available && (
-                  <div className='setting-item'>
-                    <span>Sound but no picture?</span>
-                    <button className='setting-select' disabled={hongguoCompatibility.compatible}
-                      onClick={() => { hongguoCompatibility.activate(); setSettingsOpen(false); }}>
-                      {hongguoCompatibility.compatible ? 'H.264 compatibility active' : 'Use H.264 compatibility'}
-                    </button>
-                  </div>
-                )}
                 {isPageFullscreen && mobileUi && videoOrientation === 'portrait' && (
                   <div className='setting-item'>
                     <span>Portrait orientation</span>
