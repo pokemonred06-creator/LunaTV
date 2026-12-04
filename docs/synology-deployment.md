@@ -22,6 +22,28 @@ TypeScript, lint, Jest, the Go suite, production build, and npm production audit
 Video.js 8 and TypeScript 6 remain within their plugins' supported peer ranges,
 and ESLint 9 remains compatible with the React and Next lint plugins.
 
+## Hongguo playback release — 4 December 2026
+
+Synology runs `lunatv:hongguo-direct-20261204` from source checkpoint
+`5c95e57`. The pinned [Hongguo core fix](https://github.com/aston314/hongguo-tv/pull/114)
+restores complete episode lists after the upstream directory stopped
+returning data. LunaTV serves the available H.264 and H.265 MP4 streams
+through the authenticated byte-range route for client decoding. Stale
+`?compat=h264` requests return HTTP 410.
+
+The two reference series returned 86 and 71 episodes on loopback and public
+HTTPS. Chrome played and sought through the two affected real H.265 episodes
+on the public site. H.264 and H.265 fixtures also passed byte-for-byte checks
+and browser playback through the built media route.
+
+The protected transaction directory retains the cold application data backup,
+the pre-deployment Compose file, and the rollback helper. Rollback restores
+only the previous LunaTV image and Compose image reference.
+
+```sh
+ssh synology 'python3 /volume5/docker/.lunatv-hongguo-direct-20261204.wjDNPV/cutover.py rollback'
+```
+
 ## Legacy `lunatv:custom` workflow
 
 Run `bash deploy.sh` from the repository root after `pnpm typecheck`,
