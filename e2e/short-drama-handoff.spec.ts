@@ -9,8 +9,8 @@ const loadingMask = '.vod-player-frame .z-500';
 const labels = ['Fixture One', 'Fixture Two', 'Fixture Three'];
 const clipCache = new Map<string, Buffer>();
 
-function clip(hls: boolean, episode: number) {
-  const key = `${hls}:${episode}`;
+function clip(hls: boolean, episode: number, duration: number) {
+  const key = `${hls}:${episode}:${duration}`;
   const cached = clipCache.get(key);
   if (cached) return cached;
   const color = ['red', 'lime', 'blue'][episode - 1];
@@ -27,7 +27,7 @@ function clip(hls: boolean, episode: number) {
     '-i',
     `sine=frequency=${300 * episode}:sample_rate=48000`,
     '-t',
-    '10',
+    String(duration),
     '-c:v',
     'libx264',
     '-g',
@@ -45,8 +45,13 @@ function clip(hls: boolean, episode: number) {
   return data;
 }
 
-async function sendClip(route: Route, hls: boolean, episode: number) {
-  const body = clip(hls, episode);
+async function sendClip(
+  route: Route,
+  hls: boolean,
+  episode: number,
+  duration: number,
+) {
+  const body = clip(hls, episode, duration);
   const contentType = hls ? 'video/mp2t' : 'video/mp4';
   const range = /^bytes=(\d+)-(\d*)$/.exec(
     route.request().headers().range || '',
@@ -76,6 +81,7 @@ async function startFixture(
   page: Page,
   source: 'hongguo' | 'eightmovie' | 'fixture-hls',
   delayMs = 0,
+  duration = 10,
 ) {
   const hls = source === 'fixture-hls';
   const id = '912345678';
@@ -115,7 +121,7 @@ async function startFixture(
       );
       return route.fulfill({
         contentType: 'application/vnd.apple.mpegurl',
-        body: `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:10,\n/episode-fixture/${episode}.ts\n#EXT-X-ENDLIST\n`,
+        body: `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:${duration}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:${duration},\n/episode-fixture/${episode}.ts\n#EXT-X-ENDLIST\n`,
       });
     },
   );
@@ -130,7 +136,7 @@ async function startFixture(
       preparationRequests++;
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
-    await sendClip(route, path.endsWith('.ts'), episode);
+    await sendClip(route, path.endsWith('.ts'), episode, duration);
   });
   const params = new URLSearchParams({
     source,
@@ -333,7 +339,7 @@ for (const source of ['eightmovie', 'hongguo', 'fixture-hls'] as const) {
   });
 }
 
-test('media buffering starts in the last five seconds at the selected speed', async ({
+test('media buffering starts in the last minute at the selected speed', async ({
   page,
 }) => {
   const nextMediaRequests: string[] = [];
@@ -341,17 +347,17 @@ test('media buffering starts in the last five seconds at the selected speed', as
     if (new URL(request.url()).pathname === '/episode-fixture/2.mp4')
       nextMediaRequests.push(request.url());
   });
-  await startFixture(page, 'eightmovie');
+  await startFixture(page, 'eightmovie', 0, 72);
   await selectSpeed(page, '0.75');
   await page.locator(activeVideo).evaluate((video: HTMLVideoElement) => {
-    video.currentTime = video.duration - 6.5 * video.playbackRate;
+    video.currentTime = video.duration - 61.5 * video.playbackRate;
   });
   await expect
     .poll(() =>
       page.locator(activeVideo).evaluate((video: HTMLVideoElement) => ({
         seeking: video.seeking,
         inTestRange:
-          (video.duration - video.currentTime) / video.playbackRate < 6.5,
+          (video.duration - video.currentTime) / video.playbackRate < 61.5,
       })),
     )
     .toEqual({ seeking: false, inTestRange: true });
@@ -364,8 +370,8 @@ test('media buffering starts in the last five seconds at the selected speed', as
       (video: HTMLVideoElement) =>
         (video.duration - video.currentTime) / video.playbackRate,
     );
-  expect(secondsLeft).toBeLessThanOrEqual(5);
-  expect(secondsLeft).toBeGreaterThan(3);
+  expect(secondsLeft).toBeLessThanOrEqual(60);
+  expect(secondsLeft).toBeGreaterThan(57);
   expect(nextMediaRequests.length).toBeGreaterThan(0);
 });
 

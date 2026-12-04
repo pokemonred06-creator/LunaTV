@@ -99,7 +99,7 @@ function isHlsSource(url: string, type = '') {
 }
 
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
-const episodePreloadLeadSeconds = 5;
+const episodePreloadLeadSeconds = 60;
 
 interface PlaybackTelemetryPayload {
   event:
