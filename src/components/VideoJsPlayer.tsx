@@ -99,6 +99,7 @@ function isHlsSource(url: string, type = '') {
 }
 
 const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const episodePreloadLeadSeconds = 5;
 
 interface PlaybackTelemetryPayload {
   event:
@@ -2033,6 +2034,8 @@ export default function VideoJsPlayer({
 
   const finalUrl = withReloadTrigger(url, reloadTrigger);
   const sourceUiKey = continuousSource?.url === finalUrl ? continuousSource.uiKey : finalUrl;
+  const inEpisodePreloadWindow = Number.isFinite(duration) && duration > 0 &&
+    duration - currentTime <= episodePreloadLeadSeconds * playbackRate;
 
   // A source/layout transition invalidates every pointer baseline and pending
   // double tap, but must not reset the user's playback rate or shortcut values.
@@ -2339,7 +2342,7 @@ export default function VideoJsPlayer({
   useEffect(() => {
     if (
       !shortDrama || isLive || playbackIsLive || !autoPlay || !nextEpisodeUrl ||
-      !finalUrl || playedSource !== finalUrl || !createPlayerRef.current ||
+      !inEpisodePreloadWindow || !finalUrl || playedSource !== finalUrl || !createPlayerRef.current ||
       /\/api\/proxy\/(?:ts|flv)(?:\?|$)|\.(?:ts|flv)(?:\?|$)/i.test(nextEpisodeUrl)
     ) return;
 
@@ -2404,7 +2407,7 @@ export default function VideoJsPlayer({
     return () => disposeStandby(standby);
   }, [
     shortDrama, isLive, playbackIsLive, autoPlay, nextEpisodeUrl, finalUrl,
-    playedSource, reloadTrigger, enableSkip, skipIntroTime, customHlsLoaderFactory,
+    inEpisodePreloadWindow, playedSource, reloadTrigger, enableSkip, skipIntroTime, customHlsLoaderFactory,
     seriesId, reportPlaybackError, disposeStandby, techEpoch,
   ]);
 

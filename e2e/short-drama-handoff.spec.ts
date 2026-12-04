@@ -333,6 +333,42 @@ for (const source of ['eightmovie', 'hongguo', 'fixture-hls'] as const) {
   });
 }
 
+test('media buffering starts in the last five seconds at the selected speed', async ({
+  page,
+}) => {
+  const nextMediaRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/episode-fixture/2.mp4')
+      nextMediaRequests.push(request.url());
+  });
+  await startFixture(page, 'eightmovie');
+  await selectSpeed(page, '0.75');
+  await page.locator(activeVideo).evaluate((video: HTMLVideoElement) => {
+    video.currentTime = video.duration - 6.5 * video.playbackRate;
+  });
+  await expect
+    .poll(() =>
+      page.locator(activeVideo).evaluate((video: HTMLVideoElement) => ({
+        seeking: video.seeking,
+        inTestRange:
+          (video.duration - video.currentTime) / video.playbackRate < 6.5,
+      })),
+    )
+    .toEqual({ seeking: false, inTestRange: true });
+  await expect(page.locator(standbyVideo)).toHaveCount(0);
+  expect(nextMediaRequests).toHaveLength(0);
+  await waitForStandby(page);
+  const secondsLeft = await page
+    .locator(activeVideo)
+    .evaluate(
+      (video: HTMLVideoElement) =>
+        (video.duration - video.currentTime) / video.playbackRate,
+    );
+  expect(secondsLeft).toBeLessThanOrEqual(5);
+  expect(secondsLeft).toBeGreaterThan(3);
+  expect(nextMediaRequests.length).toBeGreaterThan(0);
+});
+
 test('slow Hongguo preparation is reused at EOF and keeps the selected speed', async ({
   page,
 }) => {
