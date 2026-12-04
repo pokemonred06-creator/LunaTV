@@ -181,3 +181,10 @@ Source commits `6198b7a` and `59a3d05`, branch `codex/safari-dependencies-202610
 - [x] Deployed `lunatv:pause-fix-20261023`, healthy with no restarts/OOM; all 51 other NAS containers preserved.
 - [x] Public mobile WebKit playback, custom pause/resume and rotated fullscreen pass; duplicate overlay absent.
 - [x] Source checkpoint `f2ce6ff`, protected rollback, screenshots and [release receipt](pause-label-release-2026-10-23.md) saved. Physical iPhone verification remains separate.
+
+## Short-drama playback — 4 December 2026
+
+- [x] Buffer one upcoming episode while the current episode plays. Automatic advance keeps the outgoing picture visible until the next frame is ready and preserves fullscreen and control visibility.
+- [x] Reapply the series' saved playback speed for automatic advance, manual episode selection, retry, and a reopened player.
+- [x] The production webpack build, TypeScript, changed-file lint, and all 893 web Jest tests passed.
+- [x] Six Chrome and six WebKit fixture checks passed. MP4, Hongguo preparation, and HLS transitions showed the next frame 36–125 ms after EOF with no detected blank frame or loading mask. Checks also covered consecutive advances, slow preparation, blocked standby playback, manual selection, and final-episode replay. [Browser tests](../e2e/short-drama-handoff.spec.ts)

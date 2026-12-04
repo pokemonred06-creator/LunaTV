@@ -47,6 +47,15 @@ const VideoJsPlayer = dynamic(() => import('@/components/VideoJsPlayer'), {
   ssr: false,
 }) as any;
 
+interface EpisodePreparation {
+  detail: SearchResult;
+  index: number;
+  url: string;
+  controller: AbortController;
+  promise: Promise<void>;
+  claimed: boolean;
+}
+
 // -----------------------------------------------------------------------------
 // 类型定义
 // -----------------------------------------------------------------------------
@@ -249,6 +258,9 @@ function PlayPageClient() {
   const [episodeError, setEpisodeError] = useState<string | null>(null);
   const [episodeRetry, setEpisodeRetry] = useState(0);
   const activeVideoUrlRef = useRef('');
+  const preloadedEpisodeRef = useRef<{ detail: SearchResult; index: number } | null>(null);
+  const nextPreparationRef = useRef<EpisodePreparation | null>(null);
+  const [preparedNext, setPreparedNext] = useState<EpisodePreparation | null>(null);
 
   // --- Refs ---
   const needPreferRef = useRef(needPrefer);
@@ -306,6 +318,16 @@ function PlayPageClient() {
 
   const totalEpisodes = detail?.episodes?.length || 0;
   const canStartFromLoadingMask = videoLoadingStage === 'initing' && !!videoUrl;
+  const shortDrama =
+    currentSource === 'hongguo' || currentSource === 'eightmovie' ||
+    officialSeasonContext !== null || detail?.is_short_drama === true ||
+    /(?:短|微|漫)[剧劇]/.test(`${detail?.type_name || ''} ${detail?.class || ''}`);
+  const nextRawUrl = detail?.episodes[currentEpisodeIndex + 1];
+  const nextEpisodeUrl =
+    shortDrama && videoUrl && !isVideoLoading && !episodeError && nextRawUrl &&
+    detail?.source === currentSource && detail.id === currentId
+      ? getVodProxyUrl(nextRawUrl, currentSource)
+      : '';
 
   useEffect(() => {
     if (detail?.source === 'hongguo') {
@@ -318,7 +340,34 @@ function PlayPageClient() {
     }
   }, [detail]);
 
-  useEffect(() => () => sourceSwitchAbortRef.current?.abort(), []);
+  useEffect(() => () => {
+    sourceSwitchAbortRef.current?.abort();
+    nextPreparationRef.current?.controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!nextEpisodeUrl || detail?.source !== 'hongguo') return;
+    const controller = new AbortController();
+    const preparation: EpisodePreparation = {
+      detail,
+      index: currentEpisodeIndex + 1,
+      url: nextEpisodeUrl,
+      controller,
+      promise: prepareHongguoEpisode(nextEpisodeUrl, controller.signal),
+      claimed: false,
+    };
+    nextPreparationRef.current = preparation;
+    void preparation.promise.then(() => {
+      if (!controller.signal.aborted && !preparation.claimed) setPreparedNext(preparation);
+    }, () => {
+      if (nextPreparationRef.current === preparation) nextPreparationRef.current = null;
+    });
+    return () => {
+      if (preparation.claimed) return;
+      controller.abort();
+      if (nextPreparationRef.current === preparation) nextPreparationRef.current = null;
+    };
+  }, [detail, currentEpisodeIndex, nextEpisodeUrl]);
 
   // --- Effects: 状态同步 ---
   useEffect(() => {
@@ -506,12 +555,18 @@ function PlayPageClient() {
   // --- Effects: 更新播放地址 ---
   useEffect(() => {
     setEpisodeError(null);
+    const promoted = preloadedEpisodeRef.current;
+    preloadedEpisodeRef.current = null;
+    if (promoted && promoted.detail === detail && promoted.index === currentEpisodeIndex) return;
+    const preflight = nextPreparationRef.current?.claimed ? nextPreparationRef.current : null;
+    if (preflight) nextPreparationRef.current = null;
     activeVideoUrlRef.current = '';
     if (
       !detail ||
       !detail.episodes ||
       currentEpisodeIndex >= detail.episodes.length
     ) {
+      preflight?.controller.abort();
       setVideoUrl('');
       return;
     }
@@ -520,16 +575,20 @@ function PlayPageClient() {
       detail.source,
     );
     if (detail.source !== 'hongguo') {
+      preflight?.controller.abort();
       activeVideoUrlRef.current = newUrl;
       if (newUrl !== videoUrl) setVideoUrl(newUrl);
       return;
     }
     // Prepare the selected official episode with a cancellable, bounded request.
     // Do not hide the episode/source controls or cache a temporary failure.
-    const controller = new AbortController();
+    const preparation = preflight?.detail === detail &&
+      preflight.index === currentEpisodeIndex && preflight.url === newUrl ? preflight : null;
+    if (!preparation) preflight?.controller.abort();
+    const controller = preparation?.controller ?? new AbortController();
     setVideoUrl('');
     setIsVideoLoading(true);
-    void prepareHongguoEpisode(newUrl, controller.signal).then(() => {
+    void (preparation?.promise ?? prepareHongguoEpisode(newUrl, controller.signal)).then(() => {
       if (!controller.signal.aborted) {
         activeVideoUrlRef.current = newUrl;
         setEpisodeError(null);
@@ -1344,6 +1403,13 @@ function PlayPageClient() {
     if (episodeNumber < 1 || episodeNumber > total) return;
     const nextIndex = episodeNumber - 1;
     const previousIndex = currentEpisodeIndexRef.current;
+    const preparation = nextPreparationRef.current;
+    if (preparation && preparation.detail === detailRef.current && preparation.index === nextIndex) {
+      preparation.claimed = true;
+    } else if (preparation?.claimed) {
+      preparation.controller.abort();
+      nextPreparationRef.current = null;
+    }
     // A retry or a toggle back to the same index is still a newer user intent.
     episodeIntentRef.current += 1;
 
@@ -1735,6 +1801,7 @@ function PlayPageClient() {
       handleEpisodeChange(currentEpisodeIndex + 2);
       return;
     }
+    if (shortDrama) return;
 
     // 2. Handle Movies/Single Episodes (Maybe next source in availableSources?)
     // If the title contains "Part 1" or similar, we might find "Part 2" in availableSources
@@ -1767,6 +1834,27 @@ function PlayPageClient() {
         );
       }, 1500);
     }
+  };
+
+  const handlePreloadedAdvance = (nextUrl: string) => {
+    const nextIndex = currentEpisodeIndex + 1;
+    if (
+      !detail || !videoUrl || !nextEpisodeUrl || nextUrl !== nextEpisodeUrl ||
+      activeVideoUrlRef.current !== videoUrl || currentEpisodeIndexRef.current !== currentEpisodeIndex ||
+      detailRef.current !== detail || currentSourceRef.current !== currentSource ||
+      currentIdRef.current !== currentId
+    ) return false;
+
+    void saveCurrentPlayProgress();
+    episodeIntentRef.current += 1;
+    currentEpisodeIndexRef.current = nextIndex;
+    activeVideoUrlRef.current = nextUrl;
+    resumeTimeRef.current = 0;
+    pendingResumeTargetRef.current = null;
+    preloadedEpisodeRef.current = { detail, index: nextIndex };
+    setCurrentEpisodeIndex(nextIndex);
+    setVideoUrl(nextUrl);
+    return true;
   };
 
   const handleKeyboardShortcuts = (e: KeyboardEvent) => {
@@ -2180,7 +2268,15 @@ function PlayPageClient() {
                     onNextEpisode={handleNextEpisode}
                     hasNextEpisode={currentEpisodeIndex < totalEpisodes - 1}
                     seriesId={currentId}
-                    shortDrama={currentSource === 'hongguo' || currentSource === 'eightmovie' || officialSeasonContext !== null || detail?.is_short_drama === true || /(?:短|微|漫)[剧劇]/.test(`${detail?.type_name || ''} ${detail?.class || ''}`)}
+                    shortDrama={shortDrama}
+                    nextEpisodeUrl={
+                      currentSource !== 'hongguo' ||
+                      (preparedNext?.detail === detail && preparedNext.index === currentEpisodeIndex + 1 &&
+                        preparedNext.url === nextEpisodeUrl && !preparedNext.controller.signal.aborted)
+                        ? nextEpisodeUrl
+                        : ''
+                    }
+                    onPreloadedAdvance={handlePreloadedAdvance}
                     reloadTrigger={episodeRetry}
                   />
                 </div>

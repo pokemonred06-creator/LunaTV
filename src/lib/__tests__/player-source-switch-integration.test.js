@@ -159,6 +159,7 @@ function harness() {
     currentIdRef: { current: official.id },
     currentEpisodeIndexRef: { current: 0 },
     activeVideoUrlRef: { current: '/fixture/episode.mp4' },
+    nextPreparationRef: { current: null },
     episodeIntentRef: { current: 0 },
     detailRef: { current: official },
     playerRef: { current: null },

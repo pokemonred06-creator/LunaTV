@@ -17,6 +17,7 @@ import { createPortal } from 'react-dom';
 import videojs from 'video.js';
 import Player from 'video.js/dist/types/player';
 
+import { canStartPreloadedEpisode, playToFirstEpisodeFrame } from '@/lib/episode-handoff';
 import { createEpisodeSlide, EpisodePreview, EpisodeSlide } from '@/lib/episode-slide';
 import { needsLiveCodecCompatibility } from '@/lib/live-codec';
 import { remoteLog } from '@/lib/logger';
@@ -63,6 +64,8 @@ interface VideoJsPlayerProps {
   seriesId?: string;
   isLive?: boolean;
   shortDrama?: boolean;
+  nextEpisodeUrl?: string;
+  onPreloadedAdvance?: (url: string) => boolean;
   videoJsOptions?: any;
   reloadTrigger?: number;
 }
@@ -71,6 +74,31 @@ interface VideoJsPlayerInstance extends Player {
   // Relaxed type to avoid conflicts with base Player interface
   tech(safety?: boolean): any;
 }
+
+interface StandbyEpisode {
+  url: string;
+  finalUrl: string;
+  player: VideoJsPlayerInstance;
+  controller: AbortController;
+  advancing: boolean;
+  hls?: Hls;
+}
+
+function playerVideo(player: VideoJsPlayerInstance): HTMLVideoElement | null {
+  const tech = player.tech?.(true)?.el?.();
+  return tech instanceof HTMLVideoElement ? tech : player.el()?.querySelector('video') ?? null;
+}
+
+function withReloadTrigger(url: string, trigger: number) {
+  return url && trigger > 0 ? `${url}${url.includes('?') ? '&' : '?'}t=${trigger}` : url;
+}
+
+function isHlsSource(url: string, type = '') {
+  return type.toLowerCase().includes('mpegurl') || url.includes('/api/proxy/m3u8') ||
+    /\.m3u8(?:\?|$)/i.test(url);
+}
+
+const playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 interface PlaybackTelemetryPayload {
   event:
@@ -1441,6 +1469,8 @@ export default function VideoJsPlayer({
   seriesId = 'global',
   isLive = false,
   shortDrama = false,
+  nextEpisodeUrl = '',
+  onPreloadedAdvance,
   videoJsOptions,
   reloadTrigger = 0,
 }: VideoJsPlayerProps) {
@@ -1478,9 +1508,14 @@ export default function VideoJsPlayer({
   } | null>(null);
   const videoWrapperRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<VideoJsPlayerInstance | null>(null);
+  const createPlayerRef = useRef<((standby?: boolean) => VideoJsPlayerInstance) | null>(null);
+  const standbyRef = useRef<StandbyEpisode | null>(null);
+  const promotedSourceRef = useRef<{ url: string; uiKey: string; pending: boolean } | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playedSource, setPlayedSource] = useState('');
+  const [continuousSource, setContinuousSource] = useState<{ url: string; uiKey: string } | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [seekingTime, setSeekingTime] = useState<number | null>(null);
@@ -1563,6 +1598,7 @@ export default function VideoJsPlayer({
     onReady,
     onTimeUpdate,
     onEnded,
+    onPreloadedAdvance,
     onError,
     onPlay,
     onPause,
@@ -1616,6 +1652,10 @@ export default function VideoJsPlayer({
   const [showStats, setShowStats] = useState(false);
   const stats = useStats(playerRef, playbackIsLive, showStats, url);
   const playbackTelemetry = usePlaybackTelemetry(seriesId, url, playbackIsLive);
+  const playbackTelemetryRef = useRef(playbackTelemetry);
+  useEffect(() => {
+    playbackTelemetryRef.current = playbackTelemetry;
+  }, [playbackTelemetry]);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   useEffect(() => {
@@ -1675,11 +1715,29 @@ export default function VideoJsPlayer({
   // --- Helpers ---
   const getTechVideoEl = useCallback((): HTMLVideoElement | null => {
     const p = playerRef.current;
-    if (!p) return null;
-    const techEl = p.tech?.(true)?.el?.();
-    if (techEl instanceof HTMLVideoElement) return techEl;
-    return p.el()?.querySelector('video') as HTMLVideoElement | null;
+    return p ? playerVideo(p) : null;
   }, []);
+
+  const applyPlaybackRate = useCallback((player: VideoJsPlayerInstance | null = playerRef.current) => {
+    if (!player || player.isDisposed()) return;
+    const rate = playbackRateRef.current;
+    const video = playerVideo(player);
+    if (video && video.defaultPlaybackRate !== rate) video.defaultPlaybackRate = rate;
+    if (player.playbackRate() !== rate) player.playbackRate(rate);
+  }, []);
+
+  useEffect(() => {
+    let savedRate = 1;
+    try {
+      const saved = Number(localStorage.getItem(`lunatv_speed_${seriesId}`));
+      if (playbackSpeeds.includes(saved)) savedRate = saved;
+    } catch {
+      // Playback speed can still be changed during this session.
+    }
+    playbackRateRef.current = savedRate;
+    setPlaybackRate(savedRate);
+    applyPlaybackRate();
+  }, [applyPlaybackRate, seriesId]);
 
   useEffect(() => {
     const player = playerRef.current;
@@ -1899,11 +1957,12 @@ export default function VideoJsPlayer({
   useEffect(() => {
     isRotatedRef.current = isRotatedFullscreen;
   }, [isRotatedFullscreen]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     callbacksRef.current = {
       onReady,
       onTimeUpdate,
       onEnded,
+      onPreloadedAdvance,
       onError,
       onPlay,
       onPause,
@@ -1914,6 +1973,7 @@ export default function VideoJsPlayer({
     onReady,
     onTimeUpdate,
     onEnded,
+    onPreloadedAdvance,
     onError,
     onPlay,
     onPause,
@@ -1971,10 +2031,8 @@ export default function VideoJsPlayer({
     ((videoEl: HTMLVideoElement, sourceUrl: string) => void) | null
   >(null);
 
-  const finalUrl = useMemo(() => {
-    if (!url || !reloadTrigger || reloadTrigger <= 0) return url;
-    return `${url}${url.includes('?') ? '&' : '?'}t=${reloadTrigger}`;
-  }, [url, reloadTrigger]);
+  const finalUrl = withReloadTrigger(url, reloadTrigger);
+  const sourceUiKey = continuousSource?.url === finalUrl ? continuousSource.uiKey : finalUrl;
 
   // A source/layout transition invalidates every pointer baseline and pending
   // double tap, but must not reset the user's playback rate or shortcut values.
@@ -2006,7 +2064,7 @@ export default function VideoJsPlayer({
   useEffect(() => {
     setPortraitFit(isPageFullscreen ? pendingPortraitFitRef.current || 'auto' : 'auto');
     pendingPortraitFitRef.current = null;
-  }, [finalUrl, isPageFullscreen]);
+  }, [sourceUiKey, isPageFullscreen]);
 
   useLayoutEffect(() => {
     if (!portalHost) return;
@@ -2184,10 +2242,184 @@ export default function VideoJsPlayer({
     initHlsRef.current = initHls;
   }, [initHls]);
 
+  const disposeStandby = useCallback((standby: StandbyEpisode) => {
+    if (standbyRef.current !== standby) return;
+    standbyRef.current = null;
+    standby.controller.abort();
+    standby.hls?.destroy();
+    standby.player.dispose();
+  }, []);
+
+  const advanceFromEnd = useCallback(async (outgoing: VideoJsPlayerInstance) => {
+    const standby = standbyRef.current;
+    const incoming = standby && playerVideo(standby.player);
+    const outgoingVideo = playerVideo(outgoing) as (HTMLVideoElement & {
+      webkitCurrentPlaybackTargetIsWireless?: boolean;
+      webkitPresentationMode?: string;
+    }) | null;
+    const externalPresentation = outgoingVideo && (
+      outgoingVideo.remote?.state === 'connected' ||
+      outgoingVideo.webkitCurrentPlaybackTargetIsWireless ||
+      document.pictureInPictureElement === outgoingVideo ||
+      (outgoingVideo.webkitPresentationMode && outgoingVideo.webkitPresentationMode !== 'inline')
+    );
+    if (standby?.advancing) return;
+    if (
+      !standby || !canStartPreloadedEpisode(incoming) || !configRef.current.autoPlay ||
+      !callbacksRef.current.onPreloadedAdvance || externalPresentation
+    ) {
+      setIsPlaying(false);
+      callbacksRef.current.onEnded?.();
+      return;
+    }
+
+    standby.advancing = true;
+    const sourceEpoch = sourceSwitchEpochRef.current;
+    const playbackIntent = playbackIntentRef.current;
+    const volume = outgoing.volume();
+    if (volume !== undefined) standby.player.volume(volume);
+    standby.player.muted(!!outgoing.muted());
+    applyPlaybackRate(standby.player);
+
+    const ready = await playToFirstEpisodeFrame(
+      incoming, () => standby.player.play(), standby.controller.signal,
+    );
+    if (
+      !mountedRef.current || playerRef.current !== outgoing ||
+      sourceSwitchEpochRef.current !== sourceEpoch
+    ) return;
+    if (playbackIntentRef.current !== playbackIntent) {
+      disposeStandby(standby);
+      return;
+    }
+    if (!ready || standbyRef.current !== standby) {
+      disposeStandby(standby);
+      setIsPlaying(false);
+      if (outgoing.ended()) callbacksRef.current.onEnded?.();
+      return;
+    }
+    // The page saves progress against the outgoing player before we give it
+    // the incoming one. It may also reject a handoff after a manual selection.
+    if (!callbacksRef.current.onPreloadedAdvance?.(standby.url)) {
+      disposeStandby(standby);
+      setIsPlaying(false);
+      return;
+    }
+
+    const previous = sourceMetadataRef.current;
+    const uiKey = promotedSourceRef.current?.uiKey ?? previous?.logicalUrl ?? standby.finalUrl;
+    previous?.owner?.invalidate();
+    const epoch = ++sourceSwitchEpochRef.current;
+    sourceMetadataRef.current = {
+      epoch, logicalUrl: standby.finalUrl, previousUrl: '', video: incoming,
+      owner: createVideoMetadataOwner(incoming, standby.finalUrl, window.location.href, ''),
+    };
+    promotedSourceRef.current = { url: standby.finalUrl, uiKey, pending: true };
+    setContinuousSource({ url: standby.finalUrl, uiKey });
+    standbyRef.current = null;
+    playerRef.current = standby.player;
+    standby.player.el().removeAttribute('data-episode-standby');
+    standby.player.el().removeAttribute('aria-hidden');
+    hlsRef.current?.destroy();
+    hlsRef.current = standby.hls ?? null;
+    outgoing.dispose();
+
+    isSwitchingRef.current = false;
+    setAutoplayBlocked(false);
+    setIsPlaying(true);
+    setPlayedSource(standby.finalUrl);
+    setCurrentTime(incoming.currentTime);
+    setDuration(incoming.duration);
+    setDecodedDimensions({ width: incoming.videoWidth, height: incoming.videoHeight });
+    setTechEpoch((value) => value + 1);
+    callbacksRef.current.onReady?.(standby.player);
+    callbacksRef.current.onVideoDimensionsChange?.(incoming.videoWidth, incoming.videoHeight, standby.url);
+  }, [applyPlaybackRate, disposeStandby]);
+
+  useEffect(() => {
+    if (
+      !shortDrama || isLive || playbackIsLive || !autoPlay || !nextEpisodeUrl ||
+      !finalUrl || playedSource !== finalUrl || !createPlayerRef.current ||
+      /\/api\/proxy\/(?:ts|flv)(?:\?|$)|\.(?:ts|flv)(?:\?|$)/i.test(nextEpisodeUrl)
+    ) return;
+
+    const player = createPlayerRef.current(true);
+    const standby: StandbyEpisode = {
+      url: nextEpisodeUrl,
+      finalUrl: withReloadTrigger(nextEpisodeUrl, reloadTrigger),
+      player,
+      controller: new AbortController(),
+      advancing: false,
+    };
+    standbyRef.current = standby;
+    const video = playerVideo(player);
+    if (!video) {
+      disposeStandby(standby);
+      return;
+    }
+    if (casEnabledRef.current) video.crossOrigin = 'anonymous';
+    // Only the active player publishes errors. A failed speculative load can
+    // simply be attempted through the regular path when the episode is selected.
+    player.on('error', () => disposeStandby(standby));
+    if (enableSkip && skipIntroTime > 0) {
+      player.one('loadedmetadata', () => {
+        const duration = video.duration;
+        if (Number.isFinite(duration) && skipIntroTime < duration)
+          player.currentTime(skipIntroTime);
+      });
+    }
+    const hls = isHlsSource(standby.finalUrl);
+    if (hls && customHlsLoaderFactory) {
+      const source = standby.finalUrl.includes('/api/proxy/') ? standby.finalUrl
+        : `/api/proxy/m3u8?url=${encodeURIComponent(standby.finalUrl)}&allowCORS=false&moontv-source=${encodeURIComponent(seriesId || 'global')}`;
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = source;
+      } else if (Hls.isSupported()) {
+        const engine = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          maxBufferLength: 12,
+          loader: customHlsLoaderFactory(Hls),
+        });
+        standby.hls = engine;
+        engine.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          if (playerRef.current === player) reportPlaybackError({
+            code: 2, message: data.details, responseCode: data.response?.code,
+          });
+          else disposeStandby(standby);
+        });
+        engine.loadSource(source);
+        engine.attachMedia(video);
+      } else {
+        disposeStandby(standby);
+      }
+    } else {
+      const source = hls && /^https?:\/\//i.test(standby.finalUrl) &&
+        !standby.finalUrl.includes('/api/proxy/')
+        ? `/api/proxy/m3u8?url=${encodeURIComponent(standby.finalUrl)}&moontv-source=${encodeURIComponent(seriesId || 'global')}`
+        : standby.finalUrl;
+      player.src({ src: source, type: hls ? 'application/x-mpegURL' : 'video/mp4' });
+    }
+    return () => disposeStandby(standby);
+  }, [
+    shortDrama, isLive, playbackIsLive, autoPlay, nextEpisodeUrl, finalUrl,
+    playedSource, reloadTrigger, enableSkip, skipIntroTime, customHlsLoaderFactory,
+    seriesId, reportPlaybackError, disposeStandby, techEpoch,
+  ]);
+
   useEffect(() => {
     if (!playerReady || !playerRef.current) return;
+    if (promotedSourceRef.current?.url === finalUrl && promotedSourceRef.current.pending) {
+      promotedSourceRef.current.pending = false;
+      return;
+    }
+    promotedSourceRef.current = null;
+    setContinuousSource(null);
     const switchEpoch = ++sourceSwitchEpochRef.current;
+    const ownsEpoch = () => sourceSwitchEpochRef.current === switchEpoch;
     hasSourceRef.current = false;
+    setPlayedSource('');
     const previousVideo = getTechVideoEl();
     const previousUrl = previousVideo?.currentSrc || previousVideo?.src || '';
     sourceMetadataRef.current?.owner?.invalidate();
@@ -2205,7 +2437,7 @@ export default function VideoJsPlayer({
     let switchCancelled = false;
     const isStaleSwitch = () =>
       switchCancelled ||
-      sourceSwitchEpochRef.current !== switchEpoch ||
+      !ownsEpoch() ||
       !mountedRef.current;
 
     // FIX: Reset state for new source (since we reuse component)
@@ -2251,10 +2483,7 @@ export default function VideoJsPlayer({
     hasSourceRef.current = true;
 
     const mime = (type || '').toLowerCase();
-    const isHls =
-      mime.includes('mpegurl') ||
-      finalUrl.includes('/api/proxy/m3u8') ||
-      /\.m3u8(?:\?|$)/i.test(finalUrl);
+    const isHls = isHlsSource(finalUrl, mime);
     const nativeMedia =
       mime.startsWith('audio/') || /video\/(mp4|webm|ogg)/.test(mime);
     const isTs =
@@ -2831,9 +3060,11 @@ export default function VideoJsPlayer({
 
     return () => {
       switchCancelled = true;
-      hasSourceRef.current = false;
-      clearAutoplayRetry();
-      if (sourceMetadataRef.current?.epoch === switchEpoch) sourceMetadataRef.current.owner?.invalidate();
+      if (ownsEpoch()) {
+        hasSourceRef.current = false;
+        clearAutoplayRetry();
+        sourceMetadataRef.current?.owner?.invalidate();
+      }
     };
   }, [
     finalUrl,
@@ -2901,15 +3132,9 @@ export default function VideoJsPlayer({
   }, [playerReady, techEpoch, finalUrl, getTechVideoEl, url]);
 
   useEffect(() => {
-    if (!videoWrapperRef.current) return;
-    videoWrapperRef.current.innerHTML = '';
-    const vid = document.createElement('video-js');
-    Object.assign(vid.style, {
-      width: '100%',
-      height: '100%',
-      position: 'absolute',
-    });
-    videoWrapperRef.current.appendChild(vid);
+    const wrapper = videoWrapperRef.current;
+    if (!wrapper) return;
+    wrapper.innerHTML = '';
 
     const handleFullscreenChange = () => {
       if (
@@ -2926,26 +3151,16 @@ export default function VideoJsPlayer({
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
-    let player: VideoJsPlayerInstance | null = null;
     let isCanceled = false;
-
-    (async () => {
-      try {
-        const flvjs = (await import('flv.js')).default;
-        const mpegts = (await import('mpegts.js')).default;
-        if (typeof window !== 'undefined') {
-          window.flvjs = flvjs;
-          window.mpegts = mpegts;
-        }
-        // @ts-expect-error - videojs-flvjs has no types
-        await import('videojs-flvjs');
-      } catch (e) {
-        console.warn('Failed to load MSE dependencies', e);
-      }
-
-      if (isCanceled) return;
-
-      player = videojs(vid, {
+    const createPlayer = (standby = false) => {
+      const tag = document.createElement('video-js');
+      Object.assign(tag.style, {
+        width: '100%',
+        height: '100%',
+        position: 'absolute',
+      });
+      wrapper.appendChild(tag);
+      const player = videojs(tag, {
         controls: false,
         autoplay: autoPlay,
         preload: 'auto',
@@ -2966,25 +3181,26 @@ export default function VideoJsPlayer({
           },
         },
         ...videoJsOptions,
+        ...(standby ? { autoplay: false, muted: true } : {}),
       }) as unknown as VideoJsPlayerInstance;
+      if (standby) {
+        player.el().setAttribute('data-episode-standby', '');
+        player.el().setAttribute('aria-hidden', 'true');
+      } else playerRef.current = player;
 
-      if (isCanceled) {
-        player.dispose();
-        return;
-      }
-
-      playerRef.current = player;
-
+      const isActive = () => mountedRef.current && playerRef.current === player;
       const clearSwitching = () => {
+        if (!isActive()) return;
         isSwitchingRef.current = false;
         if (switchGuardRef.current) {
           clearTimeout(switchGuardRef.current);
           switchGuardRef.current = null;
         }
       };
-      player!.on('loadedmetadata', clearSwitching);
-      player!.on('canplay', clearSwitching);
-      player!.on('error', () => {
+      player.on('loadedmetadata', clearSwitching);
+      player.on('canplay', clearSwitching);
+      player.on('error', () => {
+        if (!isActive()) return;
         clearSwitching();
         const err = player!.error();
         const hasDirectMsePlayer = !!(window as any).__msePlayer;
@@ -3004,19 +3220,21 @@ export default function VideoJsPlayer({
           message: err?.message || 'Player error',
           raw: err,
         });
-        playbackTelemetry.onError(
+        playbackTelemetryRef.current.onError(
           Number(err?.code || 0) || 0,
           err?.message || 'Player error',
         );
       });
 
-      player!.on('playing', () => {
-        if (mountedRef.current) {
+      player.on('play', () => { if (isActive()) applyPlaybackRate(player); });
+      player.on('playing', () => {
+        if (isActive()) {
           const v = getTechVideoEl();
+          setPlayedSource(sourceMetadataRef.current?.logicalUrl ?? '');
           const bufferAhead = v
             ? Number.parseFloat(getBufferedMetrics(v).bufferAhead)
             : undefined;
-          playbackTelemetry.onPlaying(
+          playbackTelemetryRef.current.onPlaying(
             Number.isFinite(bufferAhead) ? bufferAhead : undefined,
           );
           setIsPlaying(true);
@@ -3033,25 +3251,30 @@ export default function VideoJsPlayer({
           }
         }
       });
-      player!.on('pause', () => {
-        if (mountedRef.current) {
+      player.on('pause', () => {
+        if (isActive()) {
+          const standby = standbyRef.current;
+          if (standby && player.ended() &&
+            (standby.advancing || canStartPreloadedEpisode(playerVideo(standby.player)))) return;
           setIsPlaying(false);
           if (!isSwitchingRef.current) pendingAutoplayRef.current = false;
           callbacksRef.current.onPause?.();
         }
       });
-      player!.on('waiting', () => {
+      player.on('waiting', () => {
+        if (!isActive()) return;
         const v = getTechVideoEl();
         const bufferAhead = v
           ? Number.parseFloat(getBufferedMetrics(v).bufferAhead)
           : undefined;
-        playbackTelemetry.onWaiting(
+        playbackTelemetryRef.current.onWaiting(
           Number.isFinite(bufferAhead) ? bufferAhead : undefined,
         );
       });
       // FIX: Update duration immediately on loadedmetadata/durationchange
-      player!.on('loadedmetadata', () => {
-        if (!mountedRef.current) return;
+      player.on('loadedmetadata', () => {
+        if (!isActive()) return;
+        applyPlaybackRate(player);
         // Orientation is read only by the current source-owned native listener.
         const d = player!.duration() || 0;
         if (Number.isFinite(d) && d > 0) setDuration(d);
@@ -3064,8 +3287,8 @@ export default function VideoJsPlayer({
         );
         callbacksRef.current.onLoadedMetadata?.();
       });
-      player!.on('durationchange', () => {
-        if (!mountedRef.current) return;
+      player.on('durationchange', () => {
+        if (!isActive()) return;
         const d = player!.duration() || 0;
         if (Number.isFinite(d) && d > 0) setDuration(d);
         setPlaybackIsLive(
@@ -3076,8 +3299,8 @@ export default function VideoJsPlayer({
           ),
         );
       });
-      player!.on('timeupdate', () => {
-        if (!mountedRef.current) return;
+      player.on('timeupdate', () => {
+        if (!isActive()) return;
         const t = player!.currentTime() || 0;
         let d = player!.duration() || 0;
         const native = player!.tech?.(true)?.el?.() as
@@ -3120,20 +3343,22 @@ export default function VideoJsPlayer({
           player!.currentTime(skipIntroTime);
         callbacksRef.current.onTimeUpdate?.(t, d);
       });
-      player!.on('ended', () => {
-        if (!mountedRef.current || !hasSourceRef.current) return;
+      player.on('ended', () => {
+        if (!isActive() || !hasSourceRef.current) return;
         if (!playbackIsLiveRef.current) {
           // A load listener or retry for this source must not restart it at EOF.
           autoplayEpochRef.current += 1;
           clearAutoplayRetry();
           clearNativeAutoplayListeners();
+          void advanceFromEnd(player);
+          return;
         }
         callbacksRef.current.onEnded?.();
       });
-      player!.on('enterpictureinpicture', () => setIsPiPActive(true));
-      player!.on('leavepictureinpicture', () => setIsPiPActive(false));
-      player!.ready(() => {
-        if (mountedRef.current) {
+      player.on('enterpictureinpicture', () => { if (isActive()) setIsPiPActive(true); });
+      player.on('leavepictureinpicture', () => { if (isActive()) setIsPiPActive(false); });
+      player.ready(() => {
+        if (isActive()) {
           setPlayerReady(true);
           callbacksRef.current.onReady?.(player!);
           const v = player!.tech?.(true)?.el?.() as
@@ -3151,12 +3376,35 @@ export default function VideoJsPlayer({
           }
         }
       });
+      return player;
+    };
+
+    (async () => {
+      try {
+        const flvjs = (await import('flv.js')).default;
+        const mpegts = (await import('mpegts.js')).default;
+        if (typeof window !== 'undefined') {
+          window.flvjs = flvjs;
+          window.mpegts = mpegts;
+        }
+        // @ts-expect-error - videojs-flvjs has no types
+        await import('videojs-flvjs');
+      } catch (e) {
+        console.warn('Failed to load MSE dependencies', e);
+      }
+      if (isCanceled) return;
+      createPlayerRef.current = createPlayer;
+      createPlayer();
     })();
 
     return () => {
       isCanceled = true;
       clearNativeAutoplayListeners();
       clearAutoplayRetry();
+      createPlayerRef.current = null;
+      if (standbyRef.current) disposeStandby(standbyRef.current);
+      const player = playerRef.current;
+      playerRef.current = null;
       if (player) {
         try {
           if (!player.paused()) player.pause();
@@ -3172,7 +3420,6 @@ export default function VideoJsPlayer({
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
-      playerRef.current = null;
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener(
         'webkitfullscreenchange',
@@ -3363,7 +3610,7 @@ export default function VideoJsPlayer({
     setControlsVisible(true);
     handleInteraction();
     return clearControlsHide;
-  }, [autoHideEligible, autoplayBlocked, settingsOpen, finalUrl, type, handleInteraction, clearControlsHide]);
+  }, [autoHideEligible, autoplayBlocked, settingsOpen, sourceUiKey, type, handleInteraction, clearControlsHide]);
 
   const displayTime = seekingTime ?? currentTime;
   const progressPercent = playbackIsLive
@@ -3826,16 +4073,18 @@ export default function VideoJsPlayer({
                     aria-label='Playback speed'
                     value={playbackRate}
                     onChange={(e) => {
-                      const r = parseFloat(e.target.value);
-                      setPlaybackRate(r);
-                      playerRef.current?.playbackRate(r);
-                      localStorage.setItem(
-                        `lunatv_speed_${seriesId}`,
-                        String(r),
-                      );
+                      const rate = Number(e.target.value);
+                      playbackRateRef.current = rate;
+                      setPlaybackRate(rate);
+                      applyPlaybackRate();
+                      try {
+                        localStorage.setItem(`lunatv_speed_${seriesId}`, String(rate));
+                      } catch {
+                        // The current player's speed still applies.
+                      }
                     }}
                   >
-                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
+                    {playbackSpeeds.map((r) => (
                       <option key={r} value={r}>
                         {r}x
                       </option>
@@ -3889,6 +4138,7 @@ const CSS = `
 .episode-slide-card span { position: absolute; left: 50%; bottom: 14%; transform: translateX(-50%); background: rgba(0,0,0,.65); padding: .3em .85em; border-radius: 1em; }
 .episode-slide-card[hidden], .episode-slide-card canvas[hidden] { display: none; }
 .video-wrapper { position: absolute; inset: 0; z-index: 1; }
+.video-wrapper [data-episode-standby] { opacity: 0; pointer-events: none; }
 .video-wrapper .vjs-loading-spinner, .video-wrapper .vjs-big-play-button, .video-wrapper .vjs-error-display, .video-wrapper .vjs-modal-dialog, .video-wrapper .vjs-poster, .video-wrapper .vjs-text-track-display, .video-wrapper .vjs-hidden, .video-wrapper .vjs-control-bar, .video-wrapper .vjs-dock-text, .video-wrapper .vjs-dock-shelf { display: none !important; pointer-events: none !important; }
 .video-wrapper .vjs-tech { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
 .video-wrapper .vjs-tech { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }

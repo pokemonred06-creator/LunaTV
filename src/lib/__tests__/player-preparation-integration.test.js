@@ -66,6 +66,8 @@ function context() {
     currentEpisodeIndex: 0,
     videoUrl: '/api/hongguo/media/123/456.mp4',
     activeVideoUrlRef: { current: '/api/hongguo/media/123/456.mp4' },
+    preloadedEpisodeRef: { current: null },
+    nextPreparationRef: { current: null },
     getVodProxyUrl: (url) => url,
     setEpisodeError: jest.fn(),
     setVideoUrl: jest.fn(),
