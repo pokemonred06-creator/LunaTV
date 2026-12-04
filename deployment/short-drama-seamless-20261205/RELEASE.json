@@ -1,0 +1,71 @@
+{
+  "at": "2026-12-04T16:22:23.265685+00:00",
+  "status": "deployed",
+  "tag": "lunatv:short-drama-seamless-20261205",
+  "image": "sha256:57c8191e5839a720fe07a40a7232f4039446e69facaaf2790c51eff231dfed57",
+  "previousImage": "sha256:f103ff898feefbd7910e29b1b10d863181c385cbcb977a429900459afb230f4e",
+  "rollbackTag": "lunatv:rollback-before-short-drama-seamless-20261205",
+  "composeSha256": "542d60f170acae89cea5f4b68d9d58d1ae0ab560b139ce4c1dae2b116cef6bd6",
+  "core": "912f7e8ac650281a8c1730dceea21409e0c90199",
+  "source": "f065b92c876034e34a77639a5198ea2418ce4bc1",
+  "successiveHealthChecks": 3,
+  "restarts": 0,
+  "live": {
+    "loopback": [
+      86,
+      71
+    ],
+    "publicHttps": [
+      86,
+      71
+    ],
+    "partialMP4": 4,
+    "retiredConversion": 4,
+    "assets": {
+      "chunks/6947-ae343610e573621e.js": "84875a21b98b3e661a6d6276302e98e47db120fabb5601bfd855329b49c7daf3",
+      "chunks/app/play/page-9188d97bc6cc95ef.js": "b890f0bfa661dcd14b8291a0c49dc4adaf07b4eff021b3368ffd12d90d6a52e1"
+    }
+  },
+  "otherContainersUnchanged": 60,
+  "backupBytes": 8329030,
+  "transaction": "/volume5/docker/.lunatv-seamless-20261205.V12dJc",
+  "preloadLeadSeconds": 60,
+  "canary": {
+    "chromium": {
+      "checks": 7,
+      "firstFrameAfterEOFMs": {
+        "hongguo": 106,
+        "eightmovie": 124,
+        "fixture-hls": 84
+      }
+    },
+    "webkit": {
+      "checks": 7,
+      "firstFrameAfterEOFMs": {
+        "hongguo": 35,
+        "eightmovie": 47,
+        "fixture-hls": 21
+      }
+    }
+  },
+  "publicChrome": {
+    "episode": 4,
+    "nextEpisode": 5,
+    "played": {
+      "time": 0.202099,
+      "width": 720,
+      "rate": 1
+    },
+    "advanced": {
+      "time": 0.206594,
+      "width": 720,
+      "rate": 1.25
+    },
+    "handoff": {
+      "readyAtEnd": true,
+      "gapMs": 99
+    },
+    "directRanges": 2,
+    "compatibilityRequests": 0
+  }
+}

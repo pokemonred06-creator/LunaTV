@@ -22,9 +22,29 @@ TypeScript, lint, Jest, the Go suite, production build, and npm production audit
 Video.js 8 and TypeScript 6 remain within their plugins' supported peer ranges,
 and ESLint 9 remains compatible with the React and Next lint plugins.
 
+## Short-drama playback release — 5 December 2026
+
+Synology runs `lunatv:short-drama-seamless-20261205` from source checkpoint
+`f065b92`. LunaTV buffers the next short-drama episode during the final
+minute of playback at the selected speed. The handoff keeps the player in
+place until the new frame is ready and carries the selected speed forward.
+
+Seven Chrome and seven WebKit canary checks passed. Public Chrome played
+Hongguo episode 4 and advanced to episode 5 in 99 ms while preserving 1.25×
+speed. Both live player bundles matched the deployed image. LunaTV passed
+three consecutive health checks and all 60 other containers retained their
+runtime state. [Release receipt](../deployment/short-drama-seamless-20261205/RELEASE.json)
+
+The exact previous image and verified cold backup are retained on Synology.
+Rollback restores the previous LunaTV image and Compose image reference.
+
+```sh
+ssh synology 'python3 /volume5/docker/.lunatv-seamless-20261205.V12dJc/cutover.py rollback'
+```
+
 ## Hongguo playback release — 4 December 2026
 
-Synology runs `lunatv:hongguo-direct-20261204` from source checkpoint
+Synology moved to `lunatv:hongguo-direct-20261204` from source checkpoint
 `5c95e57`. The pinned [Hongguo core fix](https://github.com/aston314/hongguo-tv/pull/114)
 restores complete episode lists after the upstream directory stopped
 returning data. LunaTV serves the available H.264 and H.265 MP4 streams
