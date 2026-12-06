@@ -17,7 +17,7 @@ import { createPortal } from 'react-dom';
 import videojs from 'video.js';
 import Player from 'video.js/dist/types/player';
 
-import { canStartPreloadedEpisode, playToFirstEpisodeFrame } from '@/lib/episode-handoff';
+import { EPISODE_HANDOFF_GRACE_MS, playToFirstEpisodeFrame } from '@/lib/episode-handoff';
 import { createEpisodeSlide, EpisodePreview, EpisodeSlide } from '@/lib/episode-slide';
 import { needsLiveCodecCompatibility } from '@/lib/live-codec';
 import { remoteLog } from '@/lib/logger';
@@ -65,6 +65,7 @@ interface VideoJsPlayerProps {
   isLive?: boolean;
   shortDrama?: boolean;
   nextEpisodeUrl?: string;
+  getNextEpisodePreparation?: () => Promise<void> | undefined;
   onPreloadedAdvance?: (url: string) => boolean;
   videoJsOptions?: any;
   reloadTrigger?: number;
@@ -80,7 +81,6 @@ interface StandbyEpisode {
   finalUrl: string;
   player: VideoJsPlayerInstance;
   controller: AbortController;
-  advancing: boolean;
   hls?: Hls;
 }
 
@@ -1471,6 +1471,7 @@ export default function VideoJsPlayer({
   isLive = false,
   shortDrama = false,
   nextEpisodeUrl = '',
+  getNextEpisodePreparation,
   onPreloadedAdvance,
   videoJsOptions,
   reloadTrigger = 0,
@@ -1511,6 +1512,8 @@ export default function VideoJsPlayer({
   const playerRef = useRef<VideoJsPlayerInstance | null>(null);
   const createPlayerRef = useRef<((standby?: boolean) => VideoJsPlayerInstance) | null>(null);
   const standbyRef = useRef<StandbyEpisode | null>(null);
+  const episodeHandoffRef = useRef<AbortController | null>(null);
+  const standbyArrivalRef = useRef<((standby: StandbyEpisode) => void) | null>(null);
   const promotedSourceRef = useRef<{ url: string; uiKey: string; pending: boolean } | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
@@ -1599,6 +1602,7 @@ export default function VideoJsPlayer({
     onReady,
     onTimeUpdate,
     onEnded,
+    getNextEpisodePreparation,
     onPreloadedAdvance,
     onError,
     onPlay,
@@ -1963,6 +1967,7 @@ export default function VideoJsPlayer({
       onReady,
       onTimeUpdate,
       onEnded,
+      getNextEpisodePreparation,
       onPreloadedAdvance,
       onError,
       onPlay,
@@ -1974,6 +1979,7 @@ export default function VideoJsPlayer({
     onReady,
     onTimeUpdate,
     onEnded,
+    getNextEpisodePreparation,
     onPreloadedAdvance,
     onError,
     onPlay,
@@ -2254,8 +2260,9 @@ export default function VideoJsPlayer({
   }, []);
 
   const advanceFromEnd = useCallback(async (outgoing: VideoJsPlayerInstance) => {
-    const standby = standbyRef.current;
-    const incoming = standby && playerVideo(standby.player);
+    if (episodeHandoffRef.current) return;
+    let standby = standbyRef.current;
+    const preparation = standby ? undefined : callbacksRef.current.getNextEpisodePreparation?.();
     const outgoingVideo = playerVideo(outgoing) as (HTMLVideoElement & {
       webkitCurrentPlaybackTargetIsWireless?: boolean;
       webkitPresentationMode?: string;
@@ -2266,9 +2273,8 @@ export default function VideoJsPlayer({
       document.pictureInPictureElement === outgoingVideo ||
       (outgoingVideo.webkitPresentationMode && outgoingVideo.webkitPresentationMode !== 'inline')
     );
-    if (standby?.advancing) return;
     if (
-      !standby || !canStartPreloadedEpisode(incoming) || !configRef.current.autoPlay ||
+      (!standby && !preparation) || !configRef.current.autoPlay ||
       !callbacksRef.current.onPreloadedAdvance || externalPresentation
     ) {
       setIsPlaying(false);
@@ -2276,29 +2282,61 @@ export default function VideoJsPlayer({
       return;
     }
 
-    standby.advancing = true;
+    const controller = new AbortController();
+    episodeHandoffRef.current = controller;
     const sourceEpoch = sourceSwitchEpochRef.current;
     const playbackIntent = playbackIntentRef.current;
-    const volume = outgoing.volume();
-    if (volume !== undefined) standby.player.volume(volume);
-    standby.player.muted(!!outgoing.muted());
-    applyPlaybackRate(standby.player);
+    const ownsHandoff = () => !controller.signal.aborted && mountedRef.current &&
+      playerRef.current === outgoing && sourceSwitchEpochRef.current === sourceEpoch &&
+      playbackIntentRef.current === playbackIntent && outgoing.ended();
+    const deadline = performance.now() + EPISODE_HANDOFF_GRACE_MS;
+    let incoming: HTMLVideoElement | null = null;
+    let ready = false;
 
-    const ready = await playToFirstEpisodeFrame(
-      incoming, () => standby.player.play(), standby.controller.signal,
-    );
-    if (
-      !mountedRef.current || playerRef.current !== outgoing ||
-      sourceSwitchEpochRef.current !== sourceEpoch
-    ) return;
-    if (playbackIntentRef.current !== playbackIntent) {
-      disposeStandby(standby);
+    try {
+      if (!standby && preparation) {
+        // The metadata probe and media transfer share one grace period.
+        standby = await new Promise<StandbyEpisode | null>((resolve) => {
+          const finish = (episode: StandbyEpisode | null) => {
+            if (standbyArrivalRef.current !== finish) return;
+            standbyArrivalRef.current = null;
+            window.clearTimeout(timer);
+            controller.signal.removeEventListener('abort', cancel);
+            resolve(episode);
+          };
+          const cancel = () => finish(null);
+          const timer = window.setTimeout(cancel, deadline - performance.now());
+          standbyArrivalRef.current = finish;
+          controller.signal.addEventListener('abort', cancel, { once: true });
+          void preparation.catch(cancel);
+        });
+      }
+      if (standby && standbyRef.current === standby && ownsHandoff()) {
+        const stagedPlayer = standby.player;
+        incoming = playerVideo(stagedPlayer);
+        if (incoming && !incoming.error) {
+          const volume = outgoing.volume();
+          if (volume !== undefined) stagedPlayer.volume(volume);
+          stagedPlayer.muted(!!outgoing.muted());
+          applyPlaybackRate(stagedPlayer);
+          ready = await playToFirstEpisodeFrame(
+            incoming, () => stagedPlayer.play(), standby.controller.signal,
+            deadline - performance.now(),
+          );
+        }
+      }
+    } finally {
+      if (episodeHandoffRef.current === controller) episodeHandoffRef.current = null;
+    }
+    if (!ownsHandoff()) {
+      if (standby && incoming) disposeStandby(standby);
       return;
     }
-    if (!ready || standbyRef.current !== standby) {
-      disposeStandby(standby);
+    if (!standby || !incoming || !ready || !Number.isFinite(incoming.duration) ||
+      standbyRef.current !== standby) {
+      if (standby) disposeStandby(standby);
       setIsPlaying(false);
-      if (outgoing.ended()) callbacksRef.current.onEnded?.();
+      callbacksRef.current.onEnded?.();
       return;
     }
     // The page saves progress against the outgoing player before we give it
@@ -2352,7 +2390,6 @@ export default function VideoJsPlayer({
       finalUrl: withReloadTrigger(nextEpisodeUrl, reloadTrigger),
       player,
       controller: new AbortController(),
-      advancing: false,
     };
     standbyRef.current = standby;
     const video = playerVideo(player);
@@ -2404,6 +2441,7 @@ export default function VideoJsPlayer({
         : standby.finalUrl;
       player.src({ src: source, type: hls ? 'application/x-mpegURL' : 'video/mp4' });
     }
+    if (standbyRef.current === standby) standbyArrivalRef.current?.(standby);
     return () => disposeStandby(standby);
   }, [
     shortDrama, isLive, playbackIsLive, autoPlay, nextEpisodeUrl, finalUrl,
@@ -2417,6 +2455,7 @@ export default function VideoJsPlayer({
       promotedSourceRef.current.pending = false;
       return;
     }
+    episodeHandoffRef.current?.abort();
     promotedSourceRef.current = null;
     setContinuousSource(null);
     const switchEpoch = ++sourceSwitchEpochRef.current;
@@ -3256,9 +3295,8 @@ export default function VideoJsPlayer({
       });
       player.on('pause', () => {
         if (isActive()) {
-          const standby = standbyRef.current;
-          if (standby && player.ended() &&
-            (standby.advancing || canStartPreloadedEpisode(playerVideo(standby.player)))) return;
+          if ((standbyRef.current || callbacksRef.current.getNextEpisodePreparation?.()) &&
+            player.ended()) return;
           setIsPlaying(false);
           if (!isSwitchingRef.current) pendingAutoplayRef.current = false;
           callbacksRef.current.onPause?.();
@@ -3405,6 +3443,7 @@ export default function VideoJsPlayer({
       clearNativeAutoplayListeners();
       clearAutoplayRetry();
       createPlayerRef.current = null;
+      episodeHandoffRef.current?.abort();
       if (standbyRef.current) disposeStandby(standbyRef.current);
       const player = playerRef.current;
       playerRef.current = null;
@@ -3501,6 +3540,10 @@ export default function VideoJsPlayer({
 
   const togglePlay = () => {
     if (!hasSourceRef.current) return;
+    if (episodeHandoffRef.current) {
+      episodeHandoffRef.current.abort();
+      if (standbyRef.current) disposeStandby(standbyRef.current);
+    }
     if (playerRef.current?.paused()) {
       if (autoplayBlocked) startBlockedPlayback();
       else {

@@ -189,3 +189,9 @@ Source commits `6198b7a` and `59a3d05`, branch `codex/safari-dependencies-202610
 - [x] The production webpack build, TypeScript, changed-file lint, and all 893 web Jest tests passed.
 - [x] Six Chrome and six WebKit fixture checks passed. MP4, Hongguo preparation, and HLS transitions showed the next frame 36–125 ms after EOF with no detected blank frame or loading mask. Checks also covered consecutive advances, slow preparation, blocked standby playback, manual selection, and final-episode replay. [Browser tests](../e2e/short-drama-handoff.spec.ts)
 - [x] Deployed the one-minute preload window from `f065b92` on 5 December. Seven Chrome and seven WebKit checks passed, including playback-speed-adjusted preload timing. Public Hongguo playback handed off from episode 4 to 5 in 99 ms at 1.25×. [Deployment and rollback](synology-deployment.md#short-drama-playback-release--5-december-2026)
+
+## Late short-drama episode handoff — 7 December 2026
+
+- [x] Reproduced a loading mask at EOF with both an in-progress MP4 download and an in-progress Hongguo preparation request.
+- [x] Keep the outgoing frame while giving unfinished work up to two seconds to present the next frame. A failed standby falls back immediately once preparation has completed. Manual episode selection still takes priority.
+- [x] The local production build, TypeScript, lint, and all 893 web Jest tests passed. Ten Chrome and ten WebKit checks passed, including late delivery, bounded fallback, failed standby, and manual selection during the wait. Ready handoffs showed the next frame in 26–113 ms across the fixtures. [Browser tests](../e2e/short-drama-handoff.spec.ts)

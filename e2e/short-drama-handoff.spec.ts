@@ -82,6 +82,7 @@ async function startFixture(
   source: 'hongguo' | 'eightmovie' | 'fixture-hls',
   delayMs = 0,
   duration = 10,
+  beforeSecondEpisode?: (preparation: boolean) => Promise<void>,
 ) {
   const hls = source === 'fixture-hls';
   const id = '912345678';
@@ -128,14 +129,13 @@ async function startFixture(
   await page.route(`**${prefix}*`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const episode = Number(path.split('/').pop()?.split('.')[0]);
-    if (
-      source === 'hongguo' &&
-      episode === 2 &&
-      route.request().headers().range === 'bytes=0-0'
-    ) {
+    const preparing =
+      source === 'hongguo' && route.request().headers().range === 'bytes=0-0';
+    if (episode === 2 && preparing) {
       preparationRequests++;
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
+    if (episode === 2) await beforeSecondEpisode?.(preparing);
     await sendClip(route, path.endsWith('.ts'), episode, duration);
   });
   const params = new URLSearchParams({
@@ -205,6 +205,38 @@ async function endEpisode(page: Page) {
   await page.locator(activeVideo).evaluate((video: HTMLVideoElement) => {
     video.currentTime = video.duration - 0.33;
   });
+}
+
+async function reachEpisodeEnd(page: Page) {
+  await page.locator(activeVideo).evaluate((video: HTMLVideoElement) => {
+    return new Promise<void>((resolve) => {
+      video.addEventListener(
+        'ended',
+        () => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        },
+        { once: true },
+      );
+      video.currentTime = video.duration - 0.33;
+    });
+  });
+}
+
+function holdSecondEpisode(holdPreparation: boolean) {
+  let requested!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    requested = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const intercept = async (preparing: boolean) => {
+    if (preparing !== holdPreparation) return;
+    requested();
+    await blocked;
+  };
+  return { started, release, intercept };
 }
 
 async function waitForStandby(page: Page) {
@@ -375,22 +407,66 @@ test('media buffering starts in the last minute at the selected speed', async ({
   expect(nextMediaRequests.length).toBeGreaterThan(0);
 });
 
+for (const source of ['eightmovie', 'hongguo'] as const) {
+  test(`${source} keeps the outgoing frame if the next episode arrives just after EOF`, async ({
+    page,
+  }) => {
+    const gate = holdSecondEpisode(source === 'hongguo');
+    try {
+      await startFixture(page, source, 0, 10, gate.intercept);
+      await gate.started;
+      const outgoing = await page.locator(activeVideo).elementHandle();
+      const incoming =
+        source === 'eightmovie'
+          ? await page.locator(standbyVideo).elementHandle()
+          : null;
+      await reachEpisodeEnd(page);
+      expect(await page.locator(loadingMask).count()).toBe(0);
+      expect(await outgoing?.evaluate((node) => node.isConnected)).toBe(true);
+      if (source === 'eightmovie') {
+        expect(await incoming?.evaluate((node) => node.isConnected)).toBe(true);
+      }
+      gate.release();
+      await expectPlayingColor(page, 1);
+      expect(await outgoing?.evaluate((node) => node.isConnected)).toBe(false);
+      if (source === 'eightmovie') {
+        expect(
+          await incoming?.evaluate(
+            (node, selector) => node === document.querySelector(selector),
+            activeVideo,
+          ),
+        ).toBe(true);
+      }
+    } finally {
+      gate.release();
+    }
+  });
+}
+
 test('slow Hongguo preparation is reused at EOF and keeps the selected speed', async ({
   page,
 }) => {
-  const requests = await startFixture(page, 'hongguo', 2200);
-  await expect.poll(requests).toBe(1);
-  await selectSpeed(page, '1.25');
-  await endEpisode(page);
-  await expectPlayingColor(page, 1);
-  expect(requests()).toBe(1);
-  await expect
-    .poll(() =>
-      page
-        .locator(activeVideo)
-        .evaluate((v: HTMLVideoElement) => v.playbackRate),
-    )
-    .toBe(1.25);
+  const gate = holdSecondEpisode(true);
+  try {
+    const requests = await startFixture(page, 'hongguo', 0, 10, gate.intercept);
+    await gate.started;
+    await selectSpeed(page, '1.25');
+    await reachEpisodeEnd(page);
+    expect(await page.locator(loadingMask).count()).toBe(0);
+    await expect(page.locator(loadingMask)).toHaveCount(1, { timeout: 3000 });
+    gate.release();
+    await expectPlayingColor(page, 1);
+    expect(requests()).toBe(1);
+    await expect
+      .poll(() =>
+        page
+          .locator(activeVideo)
+          .evaluate((v: HTMLVideoElement) => v.playbackRate),
+      )
+      .toBe(1.25);
+  } finally {
+    gate.release();
+  }
 });
 
 test('a blocked standby play falls back to the active video and keeps the selected speed', async ({
@@ -427,15 +503,49 @@ test('a blocked standby play falls back to the active video and keeps the select
     .toBe(0.75);
 });
 
+test('a failed Hongguo standby falls back without waiting for completed preparation', async ({
+  page,
+}) => {
+  await startFixture(page, 'hongguo');
+  await waitForStandby(page);
+  await page.locator(standbyVideo).evaluate((video) => {
+    Object.defineProperty(video, 'error', {
+      value: { code: 2, message: 'Test network error' },
+    });
+    video.dispatchEvent(new Event('error'));
+  });
+  await expect(page.locator(standbyVideo)).toHaveCount(0);
+  await reachEpisodeEnd(page);
+  await expect
+    .poll(
+      () =>
+        page
+          .locator(activeVideo)
+          .evaluate((video: HTMLVideoElement) => video.currentSrc),
+      {
+        timeout: 1200,
+      },
+    )
+    .toContain('/2.mp4');
+  await expectPlayingColor(page, 1);
+});
+
 test('manual selection cancels a pending handoff, keeps speed and allows final replay', async ({
   page,
 }) => {
-  const requests = await startFixture(page, 'hongguo', 2200);
-  await expect.poll(requests).toBe(1);
-  await selectSpeed(page, '2');
-  await page
-    .getByRole('button', { name: labels[2], exact: true })
-    .evaluate((button) => (button as HTMLButtonElement).click());
+  const gate = holdSecondEpisode(true);
+  try {
+    await startFixture(page, 'hongguo', 0, 10, gate.intercept);
+    await gate.started;
+    await selectSpeed(page, '2');
+    await reachEpisodeEnd(page);
+    expect(await page.locator(loadingMask).count()).toBe(0);
+    await page
+      .getByRole('button', { name: labels[2], exact: true })
+      .evaluate((button) => (button as HTMLButtonElement).click());
+  } finally {
+    gate.release();
+  }
   await expectPlayingColor(page, 2);
   await expect(page.locator(standbyVideo)).toHaveCount(0);
   await endEpisode(page);

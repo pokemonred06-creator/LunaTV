@@ -1857,6 +1857,17 @@ function PlayPageClient() {
     return true;
   };
 
+  const getNextEpisodePreparation = () => {
+    const preparation = nextPreparationRef.current;
+    if (
+      preparation?.detail === detailRef.current &&
+      preparation.index === currentEpisodeIndexRef.current + 1 &&
+      preparation.url === nextEpisodeUrl &&
+      preparedNext !== preparation && !preparation.claimed &&
+      !preparation.controller.signal.aborted
+    ) return preparation.promise;
+  };
+
   const handleKeyboardShortcuts = (e: KeyboardEvent) => {
     if (
       (e.target as HTMLElement).tagName === 'INPUT' ||
@@ -2276,6 +2287,7 @@ function PlayPageClient() {
                         ? nextEpisodeUrl
                         : ''
                     }
+                    getNextEpisodePreparation={getNextEpisodePreparation}
                     onPreloadedAdvance={handlePreloadedAdvance}
                     reloadTrigger={episodeRetry}
                   />
