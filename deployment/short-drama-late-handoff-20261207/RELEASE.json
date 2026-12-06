@@ -1,0 +1,73 @@
+{
+  "at": "2026-12-06T16:54:40.897353+00:00",
+  "status": "deployed",
+  "tag": "lunatv:short-drama-late-handoff-20261207",
+  "image": "sha256:92cf3ea2420d7e7f4a2c31a8e807edfbddf222520566ebef7b385246a8b1cbed",
+  "previousImage": "sha256:57c8191e5839a720fe07a40a7232f4039446e69facaaf2790c51eff231dfed57",
+  "rollbackTag": "lunatv:rollback-before-late-handoff-20261207",
+  "composeSha256": "b30d0391ce80d497d1636815cfd10ccf034390ef8a1b3626ccec4ec87d5eeceb",
+  "core": "912f7e8ac650281a8c1730dceea21409e0c90199",
+  "source": "d875d8e69f24779af96ff8efde1bd27f209816f5",
+  "successiveHealthChecks": 3,
+  "restarts": 0,
+  "live": {
+    "loopback": [
+      86,
+      71
+    ],
+    "publicHttps": [
+      86,
+      71
+    ],
+    "partialMP4": 4,
+    "retiredConversion": 4,
+    "assets": {
+      "chunks/6947-6888f3e492cdb682.js": "5abd2c09a8d9d5064d7e237b245d551f35ce1a822ab01db0bca97f316e74afd4",
+      "chunks/app/play/page-50ae38a0066b0a5f.js": "698e2bf688fa382de500946d07cc7355a53df31cafa2fa78bb8f0dd6a6de4c12"
+    }
+  },
+  "otherContainersUnchanged": 60,
+  "backupBytes": 8329030,
+  "transaction": "/volume5/docker/.lunatv-late-handoff-20261207.VvaeBn",
+  "preloadLeadSeconds": 60,
+  "handoffGraceMs": 2000,
+  "canary": {
+    "chromium": {
+      "checks": 10,
+      "firstFrameAfterEOFMs": {
+        "hongguo": 112,
+        "eightmovie": 118,
+        "fixture-hls": 85
+      }
+    },
+    "webkit": {
+      "checks": 10,
+      "firstFrameAfterEOFMs": {
+        "hongguo": 62,
+        "eightmovie": 27,
+        "fixture-hls": 40
+      }
+    }
+  },
+  "publicChrome": {
+    "seriesId": "7621200213801176126",
+    "episode": 1,
+    "nextEpisode": 2,
+    "played": {
+      "time": 0.206725,
+      "width": 1280,
+      "rate": 1
+    },
+    "advanced": {
+      "time": 0.208264,
+      "width": 1280,
+      "rate": 1.25
+    },
+    "handoff": {
+      "readyAtEnd": true,
+      "gapMs": 88
+    },
+    "directRanges": 2,
+    "compatibilityRequests": 0
+  }
+}

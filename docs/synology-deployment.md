@@ -22,9 +22,29 @@ TypeScript, lint, Jest, the Go suite, production build, and npm production audit
 Video.js 8 and TypeScript 6 remain within their plugins' supported peer ranges,
 and ESLint 9 remains compatible with the React and Next lint plugins.
 
+## Late short-drama handoff release — 7 December 2026
+
+Synology runs `lunatv:short-drama-late-handoff-20261207` from source checkpoint
+`d875d8e`. At the end of a short-drama episode, LunaTV can hold the outgoing
+frame for up to two seconds while the next episode finishes preparing or
+buffering. The player falls back to its normal loading flow if the next frame
+misses that deadline.
+
+Ten Chrome and ten WebKit canary checks passed. Public Chrome advanced from
+episode 1 to episode 2 of 万妖图录传第一季 in 88 ms at 1.25×. Both public
+player bundles matched the deployed image, and three consecutive health
+checks passed with zero restarts. [Release receipt](../deployment/short-drama-late-handoff-20261207/RELEASE.json)
+
+The verified cold data backup and exact previous image are retained. Rollback
+restores the previous LunaTV image and Compose image reference.
+
+```sh
+ssh synology 'python3 /volume5/docker/.lunatv-late-handoff-20261207.VvaeBn/cutover.py rollback'
+```
+
 ## Short-drama playback release — 5 December 2026
 
-Synology runs `lunatv:short-drama-seamless-20261205` from source checkpoint
+Synology moved to `lunatv:short-drama-seamless-20261205` from source checkpoint
 `f065b92`. LunaTV buffers the next short-drama episode during the final
 minute of playback at the selected speed. The handoff keeps the player in
 place until the new frame is ready and carries the selected speed forward.
