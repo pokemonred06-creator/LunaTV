@@ -1,0 +1,40 @@
+{
+  "at": "2026-12-08T13:44:18.311775+00:00",
+  "status": "deployed",
+  "tag": "lunatv:festival-all-pages-20261208",
+  "image": "sha256:6d6e3f7a19b10281b9a9e11e33acad55c55fd5f8fce8bd1ae3b2644dec5681ba",
+  "previousImage": "sha256:0cfdaf042a17221536f003abab691e4b42bd11c1098fe2661a93225c867fbe3e",
+  "rollbackTag": "lunatv:rollback-before-festival-all-pages-20261208",
+  "composeSha256": "0f2161faa1282afed348a73afb7faf15490c04243502d2149368a4c6894dbc9b",
+  "core": "912f7e8ac650281a8c1730dceea21409e0c90199",
+  "source": "97133722239a79f0eedf3111112caad80e3fe41c",
+  "successiveHealthChecks": 3,
+  "restarts": 0,
+  "live": {
+    "loopback": [86, 71],
+    "publicHttps": [86, 71],
+    "partialMP4": 4,
+    "retiredConversion": 4,
+    "adminVerified": true,
+    "playerRoutesUnblocked": ["/play", "/live"],
+    "assets": {
+      "chunks/6947.6888f3e492cdb682.js": "5abd2c09a8d9d5064d7e237b245d551f35ce1a822ab01db0bca97f316e74afd4",
+      "chunks/app/play/page-6c2bc9c66e0d303e.js": "38a445dd63961ba888c763e1e7eb18818c47f4d1451f5ce360a9522579e57674"
+    },
+    "festivalSprites": {
+      "/festivals/christmas-corner-sprig.webp": "9e2daf0d0575e6ada840ebc035ea5e825fc0d007b78aa2879c987c877356f75d",
+      "/festivals/cny-lantern-right.webp": "41de722adb118fb1db75913597cb3a92e6f51d450dc0415a155d3c77777666d6"
+    },
+    "seasonalEffectsApi": {
+      "loopbackStatus": 200,
+      "publicHttpsStatus": 200,
+      "festivalsEnabled": true,
+      "festivalMode": "auto",
+      "festivalScope": "all",
+      "uiDecorationLevel": "standard"
+    }
+  },
+  "otherContainersUnchanged": 59,
+  "backupBytes": 8329030,
+  "transaction": "/volume5/docker/.lunatv-festival-all-pages-20261208.HBFrb2"
+}
