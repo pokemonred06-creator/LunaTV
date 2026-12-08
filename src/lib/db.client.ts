@@ -86,10 +86,7 @@ const STORAGE_TYPE = (() => {
     (typeof window !== 'undefined' &&
       (window as any).RUNTIME_CONFIG?.STORAGE_TYPE) ||
     (process.env.STORAGE_TYPE as
-      | 'localstorage'
-      | 'redis'
-      | 'upstash'
-      | undefined) ||
+      'localstorage' | 'redis' | 'upstash' | undefined) ||
     'localstorage';
   return raw;
 })();
@@ -101,12 +98,43 @@ const SEARCH_HISTORY_LIMIT = 20;
 // ---- 缓存管理器 ----
 class HybridCacheManager {
   private static instance: HybridCacheManager;
+  private static readonly REVALIDATE_COOLDOWN_MS = 15 * 1000;
+  private inFlightRequests = new Map<string, Promise<any>>();
+  private lastRevalidatedAt = new Map<string, number>();
 
   static getInstance(): HybridCacheManager {
     if (!HybridCacheManager.instance) {
       HybridCacheManager.instance = new HybridCacheManager();
     }
     return HybridCacheManager.instance;
+  }
+
+  fetchDeduplicated<T>(
+    endpoint: string,
+    fetcher: () => Promise<T>,
+  ): Promise<T> {
+    const username = this.getCurrentUsername() || 'anon';
+    const key = `${username}:${endpoint}`;
+    const existing = this.inFlightRequests.get(key);
+    if (existing) return existing as Promise<T>;
+    const promise = fetcher()
+      .then((res) => {
+        this.lastRevalidatedAt.set(key, Date.now());
+        return res;
+      })
+      .finally(() => {
+        this.inFlightRequests.delete(key);
+      });
+    this.inFlightRequests.set(key, promise);
+    return promise;
+  }
+
+  shouldRevalidate(endpoint: string): boolean {
+    const username = this.getCurrentUsername() || 'anon';
+    const key = `${username}:${endpoint}`;
+    if (this.inFlightRequests.has(key)) return false;
+    const last = this.lastRevalidatedAt.get(key) || 0;
+    return Date.now() - last >= HybridCacheManager.REVALIDATE_COOLDOWN_MS;
   }
 
   /**
@@ -346,6 +374,8 @@ class HybridCacheManager {
    * 清除指定用户的所有缓存
    */
   clearUserCache(username?: string): void {
+    this.inFlightRequests.clear();
+    this.lastRevalidatedAt.clear();
     const targetUsername = username || this.getCurrentUsername();
     if (!targetUsername) return;
 
@@ -514,31 +544,38 @@ export async function getAllPlayRecords(): Promise<Record<string, PlayRecord>> {
     const cachedData = cacheManager.getCachedPlayRecords();
 
     if (cachedData) {
-      // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, PlayRecord>>(`/api/playrecords`)
-        .then((freshData) => {
-          // 只有数据真正不同时才更新缓存
-          if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
-            cacheManager.cachePlayRecords(freshData);
-            // 触发数据更新事件，供组件监听
-            window.dispatchEvent(
-              new CustomEvent('playRecordsUpdated', {
-                detail: freshData,
-              }),
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('后台同步播放记录失败:', err);
-          triggerGlobalError('后台同步播放记录失败');
-        });
+      // 返回缓存数据，同时按冷却窗口节流并去重后台更新
+      if (cacheManager.shouldRevalidate('/api/playrecords')) {
+        cacheManager
+          .fetchDeduplicated('/api/playrecords', () =>
+            fetchFromApi<Record<string, PlayRecord>>(`/api/playrecords`),
+          )
+          .then((freshData) => {
+            // 只有数据真正不同时才更新缓存
+            if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
+              cacheManager.cachePlayRecords(freshData);
+              // 触发数据更新事件，供组件监听
+              window.dispatchEvent(
+                new CustomEvent('playRecordsUpdated', {
+                  detail: freshData,
+                }),
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('后台同步播放记录失败:', err);
+            triggerGlobalError('后台同步播放记录失败');
+          });
+      }
 
       return cachedData;
     } else {
-      // 缓存为空，直接从 API 获取并缓存
+      // 缓存为空，直接从 API 获取并缓存（并发调用共享同一请求）
       try {
-        const freshData =
-          await fetchFromApi<Record<string, PlayRecord>>(`/api/playrecords`);
+        const freshData = await cacheManager.fetchDeduplicated(
+          '/api/playrecords',
+          () => fetchFromApi<Record<string, PlayRecord>>(`/api/playrecords`),
+        );
         cacheManager.cachePlayRecords(freshData);
         return freshData;
       } catch (err) {
@@ -702,30 +739,38 @@ export async function getSearchHistory(): Promise<string[]> {
     const cachedData = cacheManager.getCachedSearchHistory();
 
     if (cachedData) {
-      // 返回缓存数据，同时后台异步更新
-      fetchFromApi<string[]>(`/api/searchhistory`)
-        .then((freshData) => {
-          // 只有数据真正不同时才更新缓存
-          if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
-            cacheManager.cacheSearchHistory(freshData);
-            // 触发数据更新事件
-            window.dispatchEvent(
-              new CustomEvent('searchHistoryUpdated', {
-                detail: freshData,
-              }),
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('后台同步搜索历史失败:', err);
-          triggerGlobalError('后台同步搜索历史失败');
-        });
+      // 返回缓存数据，同时按冷却窗口节流并去重后台更新
+      if (cacheManager.shouldRevalidate('/api/searchhistory')) {
+        cacheManager
+          .fetchDeduplicated('/api/searchhistory', () =>
+            fetchFromApi<string[]>(`/api/searchhistory`),
+          )
+          .then((freshData) => {
+            // 只有数据真正不同时才更新缓存
+            if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
+              cacheManager.cacheSearchHistory(freshData);
+              // 触发数据更新事件
+              window.dispatchEvent(
+                new CustomEvent('searchHistoryUpdated', {
+                  detail: freshData,
+                }),
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('后台同步搜索历史失败:', err);
+            triggerGlobalError('后台同步搜索历史失败');
+          });
+      }
 
       return cachedData;
     } else {
-      // 缓存为空，直接从 API 获取并缓存
+      // 缓存为空，直接从 API 获取并缓存（并发调用共享同一请求）
       try {
-        const freshData = await fetchFromApi<string[]>(`/api/searchhistory`);
+        const freshData = await cacheManager.fetchDeduplicated(
+          '/api/searchhistory',
+          () => fetchFromApi<string[]>(`/api/searchhistory`),
+        );
         cacheManager.cacheSearchHistory(freshData);
         return freshData;
       } catch (err) {
@@ -923,31 +968,38 @@ export async function getAllFavorites(): Promise<Record<string, Favorite>> {
     const cachedData = cacheManager.getCachedFavorites();
 
     if (cachedData) {
-      // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, Favorite>>(`/api/favorites`)
-        .then((freshData) => {
-          // 只有数据真正不同时才更新缓存
-          if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
-            cacheManager.cacheFavorites(freshData);
-            // 触发数据更新事件
-            window.dispatchEvent(
-              new CustomEvent('favoritesUpdated', {
-                detail: freshData,
-              }),
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('后台同步收藏失败:', err);
-          triggerGlobalError('后台同步收藏失败');
-        });
+      // 返回缓存数据，同时按冷却窗口节流并去重后台更新
+      if (cacheManager.shouldRevalidate('/api/favorites')) {
+        cacheManager
+          .fetchDeduplicated('/api/favorites', () =>
+            fetchFromApi<Record<string, Favorite>>(`/api/favorites`),
+          )
+          .then((freshData) => {
+            // 只有数据真正不同时才更新缓存
+            if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
+              cacheManager.cacheFavorites(freshData);
+              // 触发数据更新事件
+              window.dispatchEvent(
+                new CustomEvent('favoritesUpdated', {
+                  detail: freshData,
+                }),
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('后台同步收藏失败:', err);
+            triggerGlobalError('后台同步收藏失败');
+          });
+      }
 
       return cachedData;
     } else {
-      // 缓存为空，直接从 API 获取并缓存
+      // 缓存为空，直接从 API 获取并缓存（并发调用共享同一请求）
       try {
-        const freshData =
-          await fetchFromApi<Record<string, Favorite>>(`/api/favorites`);
+        const freshData = await cacheManager.fetchDeduplicated(
+          '/api/favorites',
+          () => fetchFromApi<Record<string, Favorite>>(`/api/favorites`),
+        );
         cacheManager.cacheFavorites(freshData);
         return freshData;
       } catch (err) {
@@ -1108,31 +1160,38 @@ export async function isFavorited(
     const cachedFavorites = cacheManager.getCachedFavorites();
 
     if (cachedFavorites) {
-      // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, Favorite>>(`/api/favorites`)
-        .then((freshData) => {
-          // 只有数据真正不同时才更新缓存
-          if (JSON.stringify(cachedFavorites) !== JSON.stringify(freshData)) {
-            cacheManager.cacheFavorites(freshData);
-            // 触发数据更新事件
-            window.dispatchEvent(
-              new CustomEvent('favoritesUpdated', {
-                detail: freshData,
-              }),
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('后台同步收藏失败:', err);
-          triggerGlobalError('后台同步收藏失败');
-        });
+      // 返回缓存数据，同时按冷却窗口节流并去重后台更新
+      if (cacheManager.shouldRevalidate('/api/favorites')) {
+        cacheManager
+          .fetchDeduplicated('/api/favorites', () =>
+            fetchFromApi<Record<string, Favorite>>(`/api/favorites`),
+          )
+          .then((freshData) => {
+            // 只有数据真正不同时才更新缓存
+            if (JSON.stringify(cachedFavorites) !== JSON.stringify(freshData)) {
+              cacheManager.cacheFavorites(freshData);
+              // 触发数据更新事件
+              window.dispatchEvent(
+                new CustomEvent('favoritesUpdated', {
+                  detail: freshData,
+                }),
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('后台同步收藏失败:', err);
+            triggerGlobalError('后台同步收藏失败');
+          });
+      }
 
       return !!cachedFavorites[key];
     } else {
-      // 缓存为空，直接从 API 获取并缓存
+      // 缓存为空，直接从 API 获取并缓存（并发调用共享同一请求）
       try {
-        const freshData =
-          await fetchFromApi<Record<string, Favorite>>(`/api/favorites`);
+        const freshData = await cacheManager.fetchDeduplicated(
+          '/api/favorites',
+          () => fetchFromApi<Record<string, Favorite>>(`/api/favorites`),
+        );
         cacheManager.cacheFavorites(freshData);
         return !!freshData[key];
       } catch (err) {
@@ -1417,30 +1476,37 @@ export async function getSkipConfig(
     const cachedData = cacheManager.getCachedSkipConfigs();
 
     if (cachedData) {
-      // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`)
-        .then((freshData) => {
-          // 只有数据真正不同时才更新缓存
-          if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
-            cacheManager.cacheSkipConfigs(freshData);
-            // 触发数据更新事件
-            window.dispatchEvent(
-              new CustomEvent('skipConfigsUpdated', {
-                detail: freshData,
-              }),
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('后台同步跳过片头片尾配置失败:', err);
-        });
+      // 返回缓存数据，同时按冷却窗口节流并去重后台更新
+      if (cacheManager.shouldRevalidate('/api/skipconfigs')) {
+        cacheManager
+          .fetchDeduplicated('/api/skipconfigs', () =>
+            fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`),
+          )
+          .then((freshData) => {
+            // 只有数据真正不同时才更新缓存
+            if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
+              cacheManager.cacheSkipConfigs(freshData);
+              // 触发数据更新事件
+              window.dispatchEvent(
+                new CustomEvent('skipConfigsUpdated', {
+                  detail: freshData,
+                }),
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('后台同步跳过片头片尾配置失败:', err);
+          });
+      }
 
       return cachedData[key] || null;
     } else {
-      // 缓存为空，直接从 API 获取并缓存
+      // 缓存为空，直接从 API 获取并缓存（并发调用共享同一请求）
       try {
-        const freshData =
-          await fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`);
+        const freshData = await cacheManager.fetchDeduplicated(
+          '/api/skipconfigs',
+          () => fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`),
+        );
         cacheManager.cacheSkipConfigs(freshData);
         return freshData[key] || null;
       } catch (err) {
@@ -1544,31 +1610,38 @@ export async function getAllSkipConfigs(): Promise<Record<string, SkipConfig>> {
     const cachedData = cacheManager.getCachedSkipConfigs();
 
     if (cachedData) {
-      // 返回缓存数据，同时后台异步更新
-      fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`)
-        .then((freshData) => {
-          // 只有数据真正不同时才更新缓存
-          if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
-            cacheManager.cacheSkipConfigs(freshData);
-            // 触发数据更新事件
-            window.dispatchEvent(
-              new CustomEvent('skipConfigsUpdated', {
-                detail: freshData,
-              }),
-            );
-          }
-        })
-        .catch((err) => {
-          console.warn('后台同步跳过片头片尾配置失败:', err);
-          triggerGlobalError('后台同步跳过片头片尾配置失败');
-        });
+      // 返回缓存数据，同时按冷却窗口节流并去重后台更新
+      if (cacheManager.shouldRevalidate('/api/skipconfigs')) {
+        cacheManager
+          .fetchDeduplicated('/api/skipconfigs', () =>
+            fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`),
+          )
+          .then((freshData) => {
+            // 只有数据真正不同时才更新缓存
+            if (JSON.stringify(cachedData) !== JSON.stringify(freshData)) {
+              cacheManager.cacheSkipConfigs(freshData);
+              // 触发数据更新事件
+              window.dispatchEvent(
+                new CustomEvent('skipConfigsUpdated', {
+                  detail: freshData,
+                }),
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn('后台同步跳过片头片尾配置失败:', err);
+            triggerGlobalError('后台同步跳过片头片尾配置失败');
+          });
+      }
 
       return cachedData;
     } else {
-      // 缓存为空，直接从 API 获取并缓存
+      // 缓存为空，直接从 API 获取并缓存（并发调用共享同一请求）
       try {
-        const freshData =
-          await fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`);
+        const freshData = await cacheManager.fetchDeduplicated(
+          '/api/skipconfigs',
+          () => fetchFromApi<Record<string, SkipConfig>>(`/api/skipconfigs`),
+        );
         cacheManager.cacheSkipConfigs(freshData);
         return freshData;
       } catch (err) {

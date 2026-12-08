@@ -174,6 +174,26 @@ export abstract class BaseRedisStorage
     this.withRetry = createRetryWrapper(config.clientName, () => this.client);
   }
 
+  protected async scanKeys(pattern: string): Promise<string[]> {
+    return this.withRetry(async () => {
+      if (typeof (this.client as any).scanIterator === 'function') {
+        const found: string[] = [];
+        for await (const key of this.client.scanIterator({
+          MATCH: pattern,
+          COUNT: 100,
+        })) {
+          if (Array.isArray(key)) {
+            for (const k of key) found.push(ensureString(k));
+          } else {
+            found.push(ensureString(key));
+          }
+        }
+        return found;
+      }
+      return this.client.keys(pattern);
+    });
+  }
+
   // ---------- 播放记录 ----------
   private prKey(user: string, key: string) {
     return `u:${user}:pr:${key}`; // u:username:pr:source+id
@@ -203,9 +223,7 @@ export abstract class BaseRedisStorage
     userName: string,
   ): Promise<Record<string, PlayRecord>> {
     const pattern = `u:${userName}:pr:*`;
-    const keys: string[] = await this.withRetry(() =>
-      this.client.keys(pattern),
-    );
+    const keys: string[] = await this.scanKeys(pattern);
     if (keys.length === 0) return {};
     const values = await this.withRetry(() => this.client.mGet(keys));
     const result: Record<string, PlayRecord> = {};
@@ -249,9 +267,7 @@ export abstract class BaseRedisStorage
 
   async getAllFavorites(userName: string): Promise<Record<string, Favorite>> {
     const pattern = `u:${userName}:fav:*`;
-    const keys: string[] = await this.withRetry(() =>
-      this.client.keys(pattern),
-    );
+    const keys: string[] = await this.scanKeys(pattern);
     if (keys.length === 0) return {};
     const values = await this.withRetry(() => this.client.mGet(keys));
     const result: Record<string, Favorite> = {};
@@ -324,27 +340,21 @@ export abstract class BaseRedisStorage
 
     // 删除播放记录
     const playRecordPattern = `u:${userName}:pr:*`;
-    const playRecordKeys = await this.withRetry(() =>
-      this.client.keys(playRecordPattern),
-    );
+    const playRecordKeys = await this.scanKeys(playRecordPattern);
     if (playRecordKeys.length > 0) {
       await this.withRetry(() => this.client.del(playRecordKeys));
     }
 
     // 删除收藏夹
     const favoritePattern = `u:${userName}:fav:*`;
-    const favoriteKeys = await this.withRetry(() =>
-      this.client.keys(favoritePattern),
-    );
+    const favoriteKeys = await this.scanKeys(favoritePattern);
     if (favoriteKeys.length > 0) {
       await this.withRetry(() => this.client.del(favoriteKeys));
     }
 
     // 删除跳过片头片尾配置
     const skipConfigPattern = `u:${userName}:skip:*`;
-    const skipConfigKeys = await this.withRetry(() =>
-      this.client.keys(skipConfigPattern),
-    );
+    const skipConfigKeys = await this.scanKeys(skipConfigPattern);
     if (skipConfigKeys.length > 0) {
       await this.withRetry(() => this.client.del(skipConfigKeys));
     }
@@ -388,7 +398,7 @@ export abstract class BaseRedisStorage
 
   // ---------- 获取全部用户 ----------
   async getAllUsers(): Promise<string[]> {
-    const keys = await this.withRetry(() => this.client.keys('u:*:pwd'));
+    const keys = await this.scanKeys('u:*:pwd');
     return keys
       .map((k) => {
         const match = k.match(/^u:(.+?):pwd$/);
@@ -459,7 +469,7 @@ export abstract class BaseRedisStorage
     userName: string,
   ): Promise<{ [key: string]: SkipConfig }> {
     const pattern = `u:${userName}:skip:*`;
-    const keys = await this.withRetry(() => this.client.keys(pattern));
+    const keys = await this.scanKeys(pattern);
 
     if (keys.length === 0) {
       return {};

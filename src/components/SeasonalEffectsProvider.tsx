@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import {
   createContext,
   ReactNode,
@@ -10,7 +11,17 @@ import {
 } from 'react';
 
 import type { Intensity, Season } from './SeasonalEffects';
-import { SeasonalEffects } from './SeasonalEffects';
+
+const SeasonalEffects = dynamic(
+  () => import('./SeasonalEffects').then((mod) => mod.SeasonalEffects),
+  { ssr: false },
+);
+
+export interface SeasonalEffectsInitialConfig {
+  enabled?: boolean;
+  season?: Season;
+  intensity?: Intensity;
+}
 
 interface SeasonalEffectsContextType {
   enabled: boolean;
@@ -35,18 +46,30 @@ const seasonNames: Record<Season, string> = {
   off: '关闭',
 };
 
-export const SeasonalEffectsProvider: React.FC<{ children: ReactNode }> = ({
-  children,
-}) => {
-  const [enabled, setEnabled] = useState(false);
-  const [season, setSeason] = useState<Season>('auto');
-  const [intensity, setIntensity] = useState<Intensity>('normal');
-  const [loading, setLoading] = useState(true);
+export const SeasonalEffectsProvider: React.FC<{
+  children: ReactNode;
+  initialConfig?: SeasonalEffectsInitialConfig;
+}> = ({ children, initialConfig }) => {
+  const [enabled, setEnabled] = useState(initialConfig?.enabled ?? false);
+  const [season, setSeason] = useState<Season>(initialConfig?.season ?? 'auto');
+  const [intensity, setIntensity] = useState<Intensity>(
+    initialConfig?.intensity ?? 'normal',
+  );
+  const [loading, setLoading] = useState(!initialConfig);
   const [mounted, setMounted] = useState(false);
   const [backgroundImage, setBackgroundImage] = useState<string | null>(null);
 
-  // Fetch config from server on mount
+  // Sync from server-provided initial config or fall back to endpoint when omitted.
   useEffect(() => {
+    if (initialConfig) {
+      setEnabled(initialConfig.enabled ?? false);
+      setSeason(initialConfig.season ?? 'auto');
+      setIntensity(initialConfig.intensity ?? 'normal');
+      setLoading(false);
+      setMounted(true);
+      return;
+    }
+
     const fetchConfig = async () => {
       try {
         const response = await fetch('/api/seasonal-effects');
@@ -65,7 +88,7 @@ export const SeasonalEffectsProvider: React.FC<{ children: ReactNode }> = ({
     };
 
     fetchConfig();
-  }, []);
+  }, [initialConfig]);
 
   const getCurrentSeasonName = useCallback(() => {
     if (season === 'auto') {
@@ -91,7 +114,7 @@ export const SeasonalEffectsProvider: React.FC<{ children: ReactNode }> = ({
       }}
     >
       {children}
-      {mounted && (
+      {mounted && enabled && season !== 'off' && (
         <SeasonalEffects
           season={season}
           intensity={intensity}

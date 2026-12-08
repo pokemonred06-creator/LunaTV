@@ -140,63 +140,13 @@ function parseQualityFromM3U8(content: string): string {
 }
 
 /**
- * 快速获取视频分辨率（通过解析M3U8文本）
- * 不需要创建video元素或加载HLS.js，速度快5-10倍
- */
-async function getVideoResolutionFast(m3u8Url: string): Promise<{
-  quality: string;
-  loadSpeed: string;
-  pingTime: number;
-}> {
-  const startTime = performance.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 800);
-
-  try {
-    const response = await fetch(m3u8Url, {
-      signal: controller.signal,
-      cache: 'no-store', // 强制刷新以测试真实速度
-    });
-
-    const pingTime = performance.now() - startTime;
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-
-    const text = await response.text();
-    const loadTime = performance.now() - startTime;
-    const size = new Blob([text]).size;
-
-    // 计算下载速度
-    const speedKBps = size / 1024 / (loadTime / 1000);
-    const loadSpeed =
-      speedKBps >= 1024
-        ? `${(speedKBps / 1024).toFixed(1)} MB/s`
-        : `${speedKBps.toFixed(1)} KB/s`;
-
-    // 从M3U8内容解析分辨率
-    const quality = parseQualityFromM3U8(text);
-
-    return {
-      quality,
-      loadSpeed,
-      pingTime: Math.round(pingTime),
-    };
-  } catch (error) {
-    clearTimeout(timeout);
-    throw error;
-  }
-}
-
-/**
  * 使用HLS.js获取视频分辨率（慢速但准确）
  * 通过实际加载视频片段获取真实分辨率
  */
 async function getVideoResolutionWithHls(
   m3u8Url: string,
   sourceId: string,
+  signal?: AbortSignal,
 ): Promise<{
   quality: string;
   loadSpeed: string;
@@ -204,6 +154,11 @@ async function getVideoResolutionWithHls(
 }> {
   return new Promise((resolve, reject) => {
     (async () => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+
       // Always use same-origin proxy for speed tests to avoid browser CORS blocks.
       const testUrl = getVodProxyUrl(m3u8Url, sourceId);
 
@@ -217,23 +172,47 @@ async function getVideoResolutionWithHls(
       try {
         HlsModule = await import('hls.js');
       } catch (e) {
+        video.remove();
         reject(new Error('Failed to load hls.js'));
+        return;
+      }
+      if (signal?.aborted) {
+        video.remove();
+        reject(new DOMException('Aborted', 'AbortError'));
         return;
       }
       const Hls = HlsModule.default;
       const hls = new Hls();
+      let settled = false;
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', onAbort);
+        hls.destroy();
+        video.remove();
+      };
 
       // 设置超时处理
       const timeout = setTimeout(() => {
-        hls.destroy();
-        video.remove();
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(new Error('Timeout loading video metadata'));
       }, 5000);
 
+      signal?.addEventListener('abort', onAbort, { once: true });
+
       video.onerror = () => {
-        clearTimeout(timeout);
-        hls.destroy();
-        video.remove();
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(new Error('Failed to load video metadata'));
       };
 
@@ -244,15 +223,14 @@ async function getVideoResolutionWithHls(
 
       const checkAndResolve = () => {
         if (
+          !settled &&
           hasMetadataLoaded &&
           (hasSpeedCalculated || actualLoadSpeed !== '未知')
         ) {
-          clearTimeout(timeout);
+          settled = true;
           const width = video.videoWidth;
+          cleanup();
           if (width && width > 0) {
-            hls.destroy();
-            video.remove();
-
             const quality =
               width >= 3840
                 ? '4K'
@@ -316,7 +294,8 @@ async function getVideoResolutionWithHls(
       hls.attachMedia(video);
 
       hls.on(Hls.Events.ERROR, (event: any, data: any) => {
-        if (data.fatal) {
+        if (data.fatal && !settled) {
+          settled = true;
           if (process.env.NODE_ENV !== 'production') {
             console.warn(
               '[SpeedTest] HLS fatal error:',
@@ -324,9 +303,7 @@ async function getVideoResolutionWithHls(
               data.details,
             );
           }
-          clearTimeout(timeout);
-          hls.destroy();
-          video.remove();
+          cleanup();
           reject(new Error(`HLS speed test failed: ${data.type}`));
         }
       });
@@ -339,11 +316,17 @@ async function getVideoResolutionWithHls(
   });
 }
 
-const probeCache = new Map<string, { ok: boolean; timestamp: number }>();
+interface ProbeCacheEntry {
+  ok: boolean;
+  timestamp: number;
+  fastResult?: { quality: string; loadSpeed: string; pingTime: number };
+}
+
+const probeCache = new Map<string, ProbeCacheEntry>();
 const PROBE_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 const PROBE_CACHE_MAX_SIZE = 200;
 
-function setProbeCache(key: string, value: { ok: boolean; timestamp: number }) {
+function setProbeCache(key: string, value: ProbeCacheEntry) {
   if (probeCache.size >= PROBE_CACHE_MAX_SIZE) {
     const firstKey = probeCache.keys().next().value;
     if (firstKey !== undefined) {
@@ -372,6 +355,7 @@ export async function probeStreamStatus(
 
   try {
     const probeUrl = getVodProxyUrl(url, sourceId);
+    const startTime = Date.now();
 
     // We do a GET with a small Range request to avoid downloading the whole manifest if it's huge,
     // but still get the HTTP status code and headers.
@@ -381,6 +365,7 @@ export async function probeStreamStatus(
       cache: 'no-store',
       signal: options?.signal,
     });
+    const pingTime = Math.max(1, Math.round(Date.now() - startTime));
 
     if (!res.ok) {
       setProbeCache(cacheKey, { ok: false, timestamp: now });
@@ -389,6 +374,8 @@ export async function probeStreamStatus(
 
     const contentType = res.headers.get('content-type') || '';
     let isOk = true;
+    let fastResult:
+      { quality: string; loadSpeed: string; pingTime: number } | undefined;
 
     // For M3U8, we can strictly verify the starting #EXTM3U tag
     if (
@@ -400,10 +387,21 @@ export async function probeStreamStatus(
       // Even with Range request, the first few bytes should contain EXTM3U
       if (!text.includes('#EXTM3U')) {
         isOk = false;
+      } else {
+        const quality = parseQualityFromM3U8(text);
+        if (quality !== '未知') {
+          const elapsedMs = Math.max(Date.now() - startTime, 1);
+          const speedKBps = text.length / 1024 / (elapsedMs / 1000);
+          const loadSpeed =
+            speedKBps >= 1024
+              ? `${(speedKBps / 1024).toFixed(1)} MB/s`
+              : `${speedKBps.toFixed(1)} KB/s`;
+          fastResult = { quality, loadSpeed, pingTime };
+        }
       }
     }
 
-    setProbeCache(cacheKey, { ok: isOk, timestamp: now });
+    setProbeCache(cacheKey, { ok: isOk, timestamp: now, fastResult });
     return isOk;
   } catch (error: any) {
     if (error.name !== 'AbortError') {
@@ -500,19 +498,20 @@ export async function getVideoResolutionFromM3u8(
     return probeHongguoMp4(m3u8Url, options?.signal);
   }
 
+  const sourceId = options?.sourceId || '';
   // 先进行轻量级连通性探测 (Stage 1)
-  const isPlayable = await probeStreamStatus(
-    m3u8Url,
-    options?.sourceId || '',
-    options,
-  );
+  const isPlayable = await probeStreamStatus(m3u8Url, sourceId, options);
   if (!isPlayable) {
     throw new Error('Stream probe failed - source unreachable or 403');
   }
 
-  // 直接使用 HLS 方法，以确保测速准确（需要下载真实分片）
-  // 之前的 Fast 方法只下载文本文件，导致测速结果极低且不准确
-  return await getVideoResolutionWithHls(m3u8Url, options?.sourceId || '');
+  const cached = probeCache.get(`${sourceId}|${m3u8Url}`);
+  if (cached?.fastResult) {
+    return cached.fastResult;
+  }
+
+  // 回退使用 HLS 方法解析无 RESOLUTION 标签的播放列表
+  return await getVideoResolutionWithHls(m3u8Url, sourceId, options?.signal);
 }
 
 export function cleanHtmlTags(text: string): string {

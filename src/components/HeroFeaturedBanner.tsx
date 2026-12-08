@@ -159,6 +159,8 @@ export default function HeroFeaturedBanner({
     const params = new URLSearchParams();
     params.set('title', activeItem.title.trim());
     if (activeItem.year) params.set('year', activeItem.year);
+    if (activeItem.type) params.set('stype', activeItem.type);
+    params.set('prefer', 'true');
     params.set('cover', activeItem.poster);
     router.push(`/play?${params.toString()}`);
   };

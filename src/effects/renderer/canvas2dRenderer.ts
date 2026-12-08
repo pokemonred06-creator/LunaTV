@@ -71,7 +71,16 @@ export class Canvas2DRenderer implements Renderer {
     const { ctx, lensCtx } = this;
     if (!ctx || !lensCtx) return;
 
-    const { width, height, dpr, drops, trails, dropsData, trailsData, backgroundImage } = state;
+    const {
+      width,
+      height,
+      dpr,
+      drops,
+      trails,
+      dropsData,
+      trailsData,
+      backgroundImage,
+    } = state;
     const cw = this.canvas.width;
     const ch = this.canvas.height;
 
@@ -125,6 +134,12 @@ export class Canvas2DRenderer implements Renderer {
     // Fog Wash
     ctx.fillStyle = 'rgba(255,255,255,0.05)';
     ctx.fillRect(0, 0, width, height);
+
+    // Lightning Flash Overlay
+    if (state.flash > 0) {
+      ctx.fillStyle = `rgba(205, 228, 255, ${(state.flash * 0.32).toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     // --- 3. Trail Wipe ---
     ctx.save();
@@ -241,10 +256,18 @@ export class Canvas2DRenderer implements Renderer {
       }
     }
 
-       // --- 6. Draw Drops ---
-    const numDrops = state.dropsData ? state.dropsData.length / 9 : drops.length;
+    // --- 6. Draw Drops ---
+    const numDrops = state.dropsData
+      ? state.dropsData.length / 9
+      : drops.length;
     for (let i = 0; i < numDrops; i++) {
-      let x: number, y: number, r: number, stretch: number, vy: number, seed: number, wobble: number;
+      let x: number,
+        y: number,
+        r: number,
+        stretch: number,
+        vy: number,
+        seed: number,
+        wobble: number;
       let falling: boolean;
       if (state.dropsData) {
         const off = i * 9;
@@ -312,6 +335,35 @@ export class Canvas2DRenderer implements Renderer {
       ctx.strokeStyle = 'rgba(10,10,10,0.3)';
       ctx.lineWidth = 0.85;
       ctx.stroke();
+
+      // Lower-belly internal caustic arc + secondary bounce highlight
+      if (!falling || r >= 1.5) {
+        ctx.beginPath();
+        ctx.ellipse(
+          x,
+          cy + ry0 * 0.38,
+          rx0 * 0.45,
+          ry0 * 0.16,
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fillStyle = 'rgba(220,240,255,0.34)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.ellipse(
+          x + rx0 * 0.24,
+          cy + ry0 * 0.28,
+          Math.max(0.5, rx0 * 0.08),
+          Math.max(0.5, ry0 * 0.06),
+          0.35,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.fill();
+      }
 
       // Shine
       ctx.beginPath();

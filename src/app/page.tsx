@@ -22,7 +22,7 @@ import {
   subscribeToDataUpdates,
 } from '@/lib/db.client';
 import { getDoubanCategories } from '@/lib/douban.client';
-import { DoubanItem } from '@/lib/types';
+import { DoubanItem, SearchResult } from '@/lib/types';
 
 import CapsuleSwitch from '@/components/CapsuleSwitch';
 import ContinueWatching from '@/components/ContinueWatching';
@@ -89,7 +89,8 @@ function HomeClient() {
     tv: DoubanItem[];
     variety: DoubanItem[];
     bangumi: BangumiCalendarData[];
-  }>({ movies: [], tv: [], variety: [], bangumi: [] });
+    shortDramas: SearchResult[];
+  }>({ movies: [], tv: [], variety: [], bangumi: [], shortDramas: [] });
 
   // Consolidated Loading State
   const [loadingStates, setLoadingStates] = useState({
@@ -97,6 +98,7 @@ function HomeClient() {
     tv: true,
     variety: true,
     bangumi: true,
+    shortDramas: true,
   });
 
   const { announcement } = useSite();
@@ -127,12 +129,20 @@ function HomeClient() {
     let isMounted = true;
 
     const fetchAll = async () => {
-      const [moviesRes, tvRes, varietyRes, bangumiRes] = await Promise.allSettled([
-        getDoubanCategories({ kind: 'movie', category: '热门', type: '全部' }),
-        getDoubanCategories({ kind: 'tv', category: 'tv', type: 'tv' }),
-        getDoubanCategories({ kind: 'tv', category: 'show', type: 'show' }),
-        GetBangumiCalendarData(),
-      ]);
+      const [moviesRes, tvRes, varietyRes, bangumiRes, shortDramaRes] =
+        await Promise.allSettled([
+          getDoubanCategories({
+            kind: 'movie',
+            category: '热门',
+            type: '全部',
+          }),
+          getDoubanCategories({ kind: 'tv', category: 'tv', type: 'tv' }),
+          getDoubanCategories({ kind: 'tv', category: 'show', type: 'show' }),
+          GetBangumiCalendarData(),
+          fetch('/api/hongguo', { credentials: 'same-origin' }).then((res) =>
+            res.ok ? res.json() : null,
+          ),
+        ]);
 
       if (!isMounted) return;
 
@@ -153,8 +163,19 @@ function HomeClient() {
             : prev.variety,
         bangumi:
           bangumiRes.status === 'fulfilled' ? bangumiRes.value : prev.bangumi,
+        shortDramas:
+          shortDramaRes.status === 'fulfilled' &&
+          Array.isArray(shortDramaRes.value?.results)
+            ? shortDramaRes.value.results.slice(0, 16)
+            : prev.shortDramas,
       }));
-      setLoadingStates({ movies: false, tv: false, variety: false, bangumi: false });
+      setLoadingStates({
+        movies: false,
+        tv: false,
+        variety: false,
+        bangumi: false,
+        shortDramas: false,
+      });
     };
 
     fetchAll();
@@ -285,7 +306,9 @@ function HomeClient() {
                   {convert('热门影视直达，追剧更顺畅')}
                 </h1>
                 <p className='mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl'>
-                  {convert('精选电影、剧集、综艺、新番，自动推荐与你的观影节奏。')}
+                  {convert(
+                    '精选电影、剧集、综艺、新番，自动推荐与你的观影节奏。',
+                  )}
                 </p>
               </div>
             </div>
@@ -299,204 +322,248 @@ function HomeClient() {
                     <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
                       {convert('我的收藏')}
                     </h2>
-                {favoriteItems.length > 0 && (
-                  <button
-                    className='text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-                    onClick={async () => {
-                      await clearAllFavorites();
-                      if (isMountedRef.current) setFavoriteItems([]);
-                    }}
-                  >
-                    {convert('清空')}
-                  </button>
-                )}
-              </div>
-              <div className='justify-start grid grid-cols-2 min-[390px]:grid-cols-3 gap-x-3 gap-y-14 sm:gap-y-20 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-x-8'>
-                {favoriteItems.map((item) => (
-                  <div key={`${item.source}-${item.id}`} className='w-full'>
-                    <VideoCard
-                      query={item.search_title}
-                      {...item}
-                      from='favorite'
-                      type={item.episodes > 1 ? 'tv' : ''}
+                    {favoriteItems.length > 0 && (
+                      <button
+                        className='text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                        onClick={async () => {
+                          await clearAllFavorites();
+                          if (isMountedRef.current) setFavoriteItems([]);
+                        }}
+                      >
+                        {convert('清空')}
+                      </button>
+                    )}
+                  </div>
+                  <div className='justify-start grid grid-cols-2 min-[390px]:grid-cols-3 gap-x-3 gap-y-14 sm:gap-y-20 px-0 sm:px-2 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-x-8'>
+                    {favoriteItems.map((item) => (
+                      <div key={`${item.source}-${item.id}`} className='w-full'>
+                        <VideoCard
+                          query={item.search_title}
+                          {...item}
+                          from='favorite'
+                          type={item.episodes > 1 ? 'tv' : ''}
+                        />
+                      </div>
+                    ))}
+                    {favoriteItems.length === 0 && (
+                      <div className='col-span-full text-center text-gray-500 py-8 dark:text-gray-400'>
+                        {convert('暂无收藏内容')}
+                      </div>
+                    )}
+                  </div>
+                </section>
+              ) : (
+                // Home View
+                <>
+                  <div className='mb-8 sm:mb-12'>
+                    <HeroFeaturedBanner
+                      items={featuredItems}
+                      loading={heroLoading}
                     />
                   </div>
-                ))}
-                {favoriteItems.length === 0 && (
-                  <div className='col-span-full text-center text-gray-500 py-8 dark:text-gray-400'>
-                    {convert('暂无收藏内容')}
-                  </div>
-                )}
-              </div>
-            </section>
-          ) : (
-            // Home View
-            <>
-              <div className='mb-8 sm:mb-12'>
-                <HeroFeaturedBanner
-                  items={featuredItems}
-                  loading={heroLoading}
-                />
-              </div>
 
-              <ContinueWatching />
+                  <ContinueWatching />
 
-              {/* Movies */}
-              <section className='mb-8'>
-                <div className='mb-4 flex items-center justify-between'>
-                  <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
-                    {convert('热门电影')}
-                  </h2>
-                  <Link
-                    href='/douban?type=movie'
-                    className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-                  >
-                    {convert('查看更多')}{' '}
-                    <ChevronRight className='w-4 h-4 ml-1' />
-                  </Link>
-                </div>
-                <ScrollableRow>
-                  {loadingStates.movies ? (
-                    <SectionSkeleton />
-                  ) : (
-                    categories.movies.map((movie, index) => (
-                      <div
-                        key={index}
-                        className='min-w-28 w-28 sm:min-w-45 sm:w-44'
-                      >
-                        <VideoCard
-                          from='douban'
-                          title={movie.title}
-                          poster={movie.poster}
-                          douban_id={Number(movie.id)}
-                          rate={movie.rate}
-                          year={movie.year}
-                          type='movie'
-                        />
+                  {/* Short Dramas */}
+                  {(loadingStates.shortDramas ||
+                    categories.shortDramas.length > 0) && (
+                    <section className='mb-8'>
+                      <div className='mb-4 flex items-center justify-between'>
+                        <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+                          {convert('热门短剧')}
+                        </h2>
+                        <Link
+                          href='/short-drama'
+                          className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                        >
+                          {convert('查看更多')}{' '}
+                          <ChevronRight className='w-4 h-4 ml-1' />
+                        </Link>
                       </div>
-                    ))
+                      <ScrollableRow>
+                        {loadingStates.shortDramas ? (
+                          <SectionSkeleton />
+                        ) : (
+                          categories.shortDramas.map((item) => (
+                            <div
+                              key={`${item.source}-${item.id}`}
+                              className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                            >
+                              <VideoCard
+                                from='search'
+                                id={item.id}
+                                source={item.source}
+                                title={item.title}
+                                poster={item.poster}
+                                episodes={item.episodes?.length}
+                                source_name={item.source_name}
+                                year={item.year !== 'unknown' ? item.year : ''}
+                                type='tv'
+                                desc={item.desc}
+                              />
+                            </div>
+                          ))
+                        )}
+                      </ScrollableRow>
+                    </section>
                   )}
-                </ScrollableRow>
-              </section>
 
-              {/* TV Shows */}
-              <section className='mb-8'>
-                <div className='mb-4 flex items-center justify-between'>
-                  <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
-                    {convert('热门剧集')}
-                  </h2>
-                  <Link
-                    href='/douban?type=tv'
-                    className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-                  >
-                    {convert('查看更多')}{' '}
-                    <ChevronRight className='w-4 h-4 ml-1' />
-                  </Link>
-                </div>
-                <ScrollableRow>
-                  {loadingStates.tv ? (
-                    <SectionSkeleton />
-                  ) : (
-                    categories.tv.map((show, index) => (
-                      <div
-                        key={index}
-                        className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                  {/* Movies */}
+                  <section className='mb-8'>
+                    <div className='mb-4 flex items-center justify-between'>
+                      <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+                        {convert('热门电影')}
+                      </h2>
+                      <Link
+                        href='/douban?type=movie'
+                        className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
                       >
-                        <VideoCard
-                          from='douban'
-                          title={show.title}
-                          poster={show.poster}
-                          douban_id={Number(show.id)}
-                          rate={show.rate}
-                          year={show.year}
-                        />
-                      </div>
-                    ))
-                  )}
-                </ScrollableRow>
-              </section>
+                        {convert('查看更多')}{' '}
+                        <ChevronRight className='w-4 h-4 ml-1' />
+                      </Link>
+                    </div>
+                    <ScrollableRow>
+                      {loadingStates.movies ? (
+                        <SectionSkeleton />
+                      ) : (
+                        categories.movies.map((movie, index) => (
+                          <div
+                            key={index}
+                            className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                          >
+                            <VideoCard
+                              from='douban'
+                              title={movie.title}
+                              poster={movie.poster}
+                              douban_id={Number(movie.id)}
+                              rate={movie.rate}
+                              year={movie.year}
+                              type='movie'
+                            />
+                          </div>
+                        ))
+                      )}
+                    </ScrollableRow>
+                  </section>
 
-              {/* Anime (Bangumi) */}
-              <section className='mb-8'>
-                <div className='mb-4 flex items-center justify-between'>
-                  <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
-                    {convert('新番放送')}
-                  </h2>
-                  <Link
-                    href='/douban?type=anime'
-                    className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-                  >
-                    {convert('查看更多')}{' '}
-                    <ChevronRight className='w-4 h-4 ml-1' />
-                  </Link>
-                </div>
-                <ScrollableRow>
-                  {loadingStates.bangumi ? (
-                    <SectionSkeleton />
-                  ) : (
-                    todayAnimes.map((anime, index) => (
-                      <div
-                        key={`${anime.id}-${index}`}
-                        className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                  {/* TV Shows */}
+                  <section className='mb-8'>
+                    <div className='mb-4 flex items-center justify-between'>
+                      <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+                        {convert('热门剧集')}
+                      </h2>
+                      <Link
+                        href='/douban?type=tv'
+                        className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
                       >
-                        <VideoCard
-                          from='douban'
-                          title={anime.name_cn || anime.name}
-                          poster={
-                            anime.images.large ||
-                            anime.images.common ||
-                            anime.images.medium ||
-                            anime.images.grid
-                          }
-                          douban_id={anime.id}
-                          rate={anime.rating?.score?.toFixed(1) || ''}
-                          year={anime.air_date?.split('-')?.[0] || ''}
-                          isBangumi={true}
-                        />
-                      </div>
-                    ))
-                  )}
-                </ScrollableRow>
-              </section>
+                        {convert('查看更多')}{' '}
+                        <ChevronRight className='w-4 h-4 ml-1' />
+                      </Link>
+                    </div>
+                    <ScrollableRow>
+                      {loadingStates.tv ? (
+                        <SectionSkeleton />
+                      ) : (
+                        categories.tv.map((show, index) => (
+                          <div
+                            key={index}
+                            className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                          >
+                            <VideoCard
+                              from='douban'
+                              title={show.title}
+                              poster={show.poster}
+                              douban_id={Number(show.id)}
+                              rate={show.rate}
+                              year={show.year}
+                            />
+                          </div>
+                        ))
+                      )}
+                    </ScrollableRow>
+                  </section>
 
-              {/* Variety */}
-              <section className='mb-8'>
-                <div className='mb-4 flex items-center justify-between'>
-                  <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
-                    {convert('热门综艺')}
-                  </h2>
-                  <Link
-                    href='/douban?type=show'
-                    className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-                  >
-                    {convert('查看更多')}{' '}
-                    <ChevronRight className='w-4 h-4 ml-1' />
-                  </Link>
-                </div>
-                <ScrollableRow>
-                  {loadingStates.variety ? (
-                    <SectionSkeleton />
-                  ) : (
-                    categories.variety.map((show, index) => (
-                      <div
-                        key={index}
-                        className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                  {/* Anime (Bangumi) */}
+                  <section className='mb-8'>
+                    <div className='mb-4 flex items-center justify-between'>
+                      <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+                        {convert('新番放送')}
+                      </h2>
+                      <Link
+                        href='/douban?type=anime'
+                        className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
                       >
-                        <VideoCard
-                          from='douban'
-                          title={show.title}
-                          poster={show.poster}
-                          douban_id={Number(show.id)}
-                          rate={show.rate}
-                          year={show.year}
-                        />
-                      </div>
-                    ))
-                  )}
-                </ScrollableRow>
-              </section>
-            </>
-          )}
+                        {convert('查看更多')}{' '}
+                        <ChevronRight className='w-4 h-4 ml-1' />
+                      </Link>
+                    </div>
+                    <ScrollableRow>
+                      {loadingStates.bangumi ? (
+                        <SectionSkeleton />
+                      ) : (
+                        todayAnimes.map((anime, index) => (
+                          <div
+                            key={`${anime.id}-${index}`}
+                            className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                          >
+                            <VideoCard
+                              from='douban'
+                              title={anime.name_cn || anime.name}
+                              poster={
+                                anime.images.large ||
+                                anime.images.common ||
+                                anime.images.medium ||
+                                anime.images.grid
+                              }
+                              douban_id={anime.id}
+                              rate={anime.rating?.score?.toFixed(1) || ''}
+                              year={anime.air_date?.split('-')?.[0] || ''}
+                              isBangumi={true}
+                            />
+                          </div>
+                        ))
+                      )}
+                    </ScrollableRow>
+                  </section>
+
+                  {/* Variety */}
+                  <section className='mb-8'>
+                    <div className='mb-4 flex items-center justify-between'>
+                      <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+                        {convert('热门综艺')}
+                      </h2>
+                      <Link
+                        href='/douban?type=show'
+                        className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                      >
+                        {convert('查看更多')}{' '}
+                        <ChevronRight className='w-4 h-4 ml-1' />
+                      </Link>
+                    </div>
+                    <ScrollableRow>
+                      {loadingStates.variety ? (
+                        <SectionSkeleton />
+                      ) : (
+                        categories.variety.map((show, index) => (
+                          <div
+                            key={index}
+                            className='min-w-28 w-28 sm:min-w-45 sm:w-44'
+                          >
+                            <VideoCard
+                              from='douban'
+                              title={show.title}
+                              poster={show.poster}
+                              douban_id={Number(show.id)}
+                              rate={show.rate}
+                              year={show.year}
+                            />
+                          </div>
+                        ))
+                      )}
+                    </ScrollableRow>
+                  </section>
+                </>
+              )}
             </div>
           </div>
         </div>

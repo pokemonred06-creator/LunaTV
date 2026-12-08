@@ -287,6 +287,12 @@ export function stepSummerPhysics(
 
       d.vx *= Math.exp(-2.5 * dt);
       d.vy *= Math.exp(-0.7 * dt);
+      if (!d.isRain) {
+        // Stick-slip surface tension modulation on glass micro-texture
+        const stickSlip =
+          0.65 + 0.35 * Math.sin(d.y * 0.08 + d.seed * 37.0 + d.age * 3.0);
+        d.vy *= stickSlip;
+      }
 
       const oldY = d.y;
       d.x += d.vx * dt;
@@ -308,6 +314,28 @@ export function stepSummerPhysics(
           w: d.r * 0.65,
           life: 1,
         });
+
+        // Shed stationary daughter micro-beads behind larger sliding drops
+        if (
+          d.r > 2.6 &&
+          drops.length < config.MAX_DROPS &&
+          Math.random() < 0.18
+        ) {
+          drops.push({
+            x: d.x + (Math.random() - 0.5) * d.r * 0.4,
+            y: d.y - d.trailY * 0.5,
+            r: 0.85 + Math.random() * 0.65,
+            vx: 0,
+            vy: 0,
+            seed: Math.random(),
+            wobble: Math.random() * 0.4,
+            stretch: 0,
+            age: 0,
+            falling: false,
+            isRain: false,
+            trailY: 0,
+          });
+        }
 
         d.trailY = 0;
         if (d.r > 1.5) d.r -= 0.05;
@@ -423,7 +451,11 @@ export function stepSummerPhysics(
       state.flash = 0.85 + Math.random() * 0.15;
     }
   }
-  if (state.flash === 0 && state.restrikeTimer === 0 && Math.random() < 0.0006) {
+  if (
+    state.flash === 0 &&
+    state.restrikeTimer === 0 &&
+    Math.random() < 0.0006
+  ) {
     state.flash = 0.9 + Math.random() * 0.1;
     if (Math.random() < 0.4) {
       // Second stroke 70–190ms later.

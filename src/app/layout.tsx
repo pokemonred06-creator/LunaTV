@@ -53,6 +53,15 @@ export default async function RootLayout({
   let disableYellowFilter =
     process.env.NEXT_PUBLIC_DISABLE_YELLOW_FILTER === 'true';
   let fluidSearch = process.env.NEXT_PUBLIC_FLUID_SEARCH !== 'false';
+  let seasonalEffects: {
+    enabled: boolean;
+    season: 'auto' | 'spring' | 'summer' | 'autumn' | 'winter' | 'off';
+    intensity: 'light' | 'normal' | 'heavy';
+  } = {
+    enabled: false,
+    season: 'auto',
+    intensity: 'normal',
+  };
   let customCategories = [] as {
     name: string;
     type: 'movie' | 'tv';
@@ -80,6 +89,9 @@ export default async function RootLayout({
       query: category.query,
     }));
     fluidSearch = config.SiteConfig.FluidSearch;
+    if (config.SiteConfig.SeasonalEffects) {
+      seasonalEffects = config.SiteConfig.SeasonalEffects;
+    }
   }
 
   // 将运行时配置注入到全局 window 对象，供客户端在运行时读取
@@ -131,7 +143,7 @@ export default async function RootLayout({
           disableTransitionOnChange
         >
           <LanguageProvider>
-            <SeasonalEffectsProvider>
+            <SeasonalEffectsProvider initialConfig={seasonalEffects}>
               <SiteProvider siteName={siteName} announcement={announcement}>
                 {children}
                 <GlobalErrorIndicator />

@@ -414,9 +414,11 @@ const MagicalButterfly: React.FC<{
       marks: Point2D[],
       species: Species,
       size: number,
+      wingCos: number,
     ) => {
       ctx.save();
-      ctx.globalAlpha = species.alpha;
+      const angleLight = 0.78 + 0.22 * wingCos;
+      ctx.globalAlpha = species.alpha * Math.min(1, angleLight);
       ctx.lineJoin = 'round';
 
       // Body->edge gradient using natural pigments (no additive glow).
@@ -433,10 +435,43 @@ const MagicalButterfly: React.FC<{
       ctx.fillStyle = g;
       ctx.fill();
 
-      // Clip markings/veins to the wing so they never bleed past the edge.
+      // Clip markings/veins/iridescence to the wing so they never bleed past the edge.
       ctx.save();
       traceWing(points);
       ctx.clip();
+
+      // 3D wing-normal specular sheen & species structural iridescence
+      const sheen = Math.max(0, 0.35 + 0.65 * Math.abs(wingCos));
+      if (
+        species.name === 'blue-morpho' ||
+        species.name === 'tiger-swallowtail'
+      ) {
+        const irid = ctx.createLinearGradient(
+          points[0].x,
+          points[0].y,
+          points[3].x,
+          points[3].y,
+        );
+        const iridColor =
+          species.name === 'blue-morpho'
+            ? `rgba(140, 225, 255, ${(0.35 * sheen).toFixed(3)})`
+            : `rgba(255, 245, 170, ${(0.24 * sheen).toFixed(3)})`;
+        irid.addColorStop(0, 'rgba(255,255,255,0)');
+        irid.addColorStop(0.55, iridColor);
+        irid.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = irid;
+        ctx.fillRect(
+          Math.min(points[0].x, points[2].x, points[3].x, points[6].x) -
+            size * 2,
+          Math.min(points[0].y, points[2].y, points[3].y, points[6].y) -
+            size * 2,
+          size * 30,
+          size * 30,
+        );
+      } else if (wingCos < 0) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(0.18, Math.abs(wingCos) * 0.22).toFixed(3)})`;
+        ctx.fill();
+      }
 
       if (species.veins) {
         ctx.globalAlpha = species.alpha * 0.45;
@@ -721,13 +756,13 @@ const MagicalButterfly: React.FC<{
 
       drawShadow(b);
       if (rZSum > lZSum) {
-        drawWingNatural(b.rWing2D, b.rMarks2D, b.species, b.size);
+        drawWingNatural(b.rWing2D, b.rMarks2D, b.species, b.size, cW);
         drawBody(b);
-        drawWingNatural(b.lWing2D, b.lMarks2D, b.species, b.size);
+        drawWingNatural(b.lWing2D, b.lMarks2D, b.species, b.size, cW);
       } else {
-        drawWingNatural(b.lWing2D, b.lMarks2D, b.species, b.size);
+        drawWingNatural(b.lWing2D, b.lMarks2D, b.species, b.size, cW);
         drawBody(b);
-        drawWingNatural(b.rWing2D, b.rMarks2D, b.species, b.size);
+        drawWingNatural(b.rWing2D, b.rMarks2D, b.species, b.size, cW);
       }
     };
 
@@ -801,6 +836,12 @@ const MagicalButterfly: React.FC<{
         } else {
           b.wingPhase += b.flapSpeed * dt * Math.PI * 2;
           b.pitch = Math.sin(b.wingPhase) * 0.1;
+          // Coupled downstroke vertical lift
+          b.vy -=
+            Math.max(0, Math.cos(b.wingPhase)) *
+            CONFIG.LIFT_IMPULSE *
+            0.18 *
+            dt;
           const flap = Math.sin(b.wingPhase);
           if (flap < 0) b.vy -= CONFIG.LIFT_IMPULSE * -flap * dt;
           b.vy += CONFIG.GRAVITY * dt;

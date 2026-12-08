@@ -1,6 +1,5 @@
 'use client';
 
-import * as OpenCC from 'opencc-js';
 import React, {
   createContext,
   type ReactNode,
@@ -13,6 +12,7 @@ import React, {
 
 // --- Types ---
 export type Language = 'hans' | 'hant';
+type ConverterFn = (text: string) => string;
 
 interface LanguageContextType {
   language: Language;
@@ -26,6 +26,26 @@ const LanguageContext = createContext<LanguageContextType | undefined>(
 );
 
 const STORAGE_KEY = 'lunatv_language_pref';
+
+let cachedConverter: ConverterFn | null = null;
+let converterPromise: Promise<ConverterFn> | null = null;
+
+async function loadHantConverter(): Promise<ConverterFn> {
+  if (cachedConverter) return cachedConverter;
+  if (!converterPromise) {
+    converterPromise = import('opencc-js/cn2t')
+      .then((OpenCC) => {
+        const fn = OpenCC.Converter({ from: 'cn', to: 'hk' });
+        cachedConverter = fn;
+        return fn;
+      })
+      .catch((error) => {
+        converterPromise = null;
+        throw error;
+      });
+  }
+  return converterPromise;
+}
 
 // --- Helpers ---
 function applyHtmlLang(lang: Language) {
@@ -57,12 +77,13 @@ function detectBrowserLanguage(): Language {
   return 'hans';
 }
 
-const cvt = OpenCC.Converter({ from: 'cn', to: 'hk' });
-
 // --- Provider ---
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>('hans');
-  const [isConverterLoading] = useState(false); // Always false for eager load
+  const [converterReady, setConverterReady] = useState<boolean>(() =>
+    Boolean(cachedConverter),
+  );
+  const [isConverterLoading, setIsConverterLoading] = useState(false);
 
   // --- Initial Setup & Sync ---
   useEffect(() => {
@@ -90,6 +111,30 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [language]);
 
   useEffect(() => {
+    if (language !== 'hant') return;
+    if (cachedConverter) {
+      setConverterReady(true);
+      setIsConverterLoading(false);
+      return;
+    }
+    let active = true;
+    setIsConverterLoading(true);
+    loadHantConverter()
+      .then(() => {
+        if (!active) return;
+        setConverterReady(true);
+        setIsConverterLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setIsConverterLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [language]);
+
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
       if (e.newValue === 'hans' || e.newValue === 'hant') {
@@ -107,14 +152,16 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const convert = useCallback(
     (text: string) => {
       if (!text) return '';
-      if (language === 'hans') return text;
+      if (language === 'hans' || !converterReady || !cachedConverter) {
+        return text;
+      }
       try {
-        return cvt(text);
+        return cachedConverter(text);
       } catch {
         return text;
       }
     },
-    [language],
+    [language, converterReady],
   );
 
   const value = useMemo(

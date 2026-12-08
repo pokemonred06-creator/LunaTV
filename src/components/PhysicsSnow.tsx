@@ -71,6 +71,32 @@ const createSnowCanvas = (size: number, color: string): HTMLCanvasElement => {
     ctx.beginPath();
     ctx.arc(center, center, radius, 0, Math.PI * 2);
     ctx.fill();
+
+    // Layer a delicate 6-branch dendritic ice crystal star on larger foreground flakes
+    if (roundedSize >= 7) {
+      ctx.save();
+      ctx.translate(center, center);
+      ctx.strokeStyle = `rgba(${baseColor},0.72)`;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(0.6, radius * 0.12);
+      const armLen = radius * 0.88;
+      const branchPos = armLen * 0.55;
+      const branchLen = armLen * 0.28;
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -armLen);
+        ctx.moveTo(0, -branchPos);
+        ctx.lineTo(-branchLen * 0.7, -branchPos - branchLen * 0.7);
+        ctx.moveTo(0, -branchPos);
+        ctx.lineTo(branchLen * 0.7, -branchPos - branchLen * 0.7);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
   }
   return canvas;
 };
@@ -639,32 +665,41 @@ const PhysicsSnow: React.FC<PhysicsSnowProps> = ({ mode, count = 100 }) => {
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
 
-        // Physics: Gravity + Wind + Sway
+        // Physics: Aerodynamic Terminal Velocity Drag + Wind + Sway
+        const isWinter = mode === 'winter';
+        const isAutumn = mode === 'autumn';
         const zF = 0.5 + p.z * 1.5;
-        const gravityF = mode === 'autumn' ? 0.82 : 1;
-        p.vy += CONFIG.GRAVITY * gravityF * dt * zF;
+        const terminalVy = (isWinter ? 42 : isAutumn ? 34 : 30) * zF;
+        p.vy += (terminalVy - p.vy) * Math.min(1, 2.4 * dt);
 
-        const flutter = mode === 'autumn' ? p.flutter : 1;
+        const flutter = isAutumn ? p.flutter : 1;
+        if (!isWinter) {
+          // Coupled pendulum-flutter lift: leaves/petals briefly float at each swing apex
+          p.vy -=
+            Math.abs(Math.cos(timeSec * timeSway + p.swayOffset)) *
+            6 *
+            flutter *
+            dt;
+          p.vy = Math.max(4, p.vy);
+        }
         const gust =
           gustBase +
           Math.sin(timeSec * 0.35 + p.swayOffset) * CONFIG.WIND_VARIANCE * 0.4;
 
-        const windVel =
-          (CONFIG.WIND_BASE + gust) * zF * (mode === 'autumn' ? 1.05 : 1);
+        const windVel = (CONFIG.WIND_BASE + gust) * zF * (isAutumn ? 1.05 : 1);
         const swayVel =
           Math.sin(timeSec * timeSway + p.swayOffset) *
           p.size *
-          (mode === 'autumn' ? 0.75 : 0.5) *
+          (isAutumn ? 0.75 : 0.5) *
           zF *
           flutter;
 
         p.x += (p.vx + windVel + swayVel) * dt;
         p.y += p.vy * dt;
 
-        const wobbleVel =
-          mode === 'autumn'
-            ? Math.sin(timeSec * timeWobble + p.swayOffset) * 14 * flutter * zF
-            : 0;
+        const wobbleVel = isAutumn
+          ? Math.sin(timeSec * timeWobble + p.swayOffset) * 14 * flutter * zF
+          : 0;
         p.rotation += (p.rotationSpeed + wobbleVel) * dt;
         p.tumblePhase += p.tumbleSpeed * dt;
 
@@ -719,7 +754,14 @@ const PhysicsSnow: React.FC<PhysicsSnowProps> = ({ mode, count = 100 }) => {
             : 1;
 
         // Baked DPR + tumble into transform (local-x basis scaled by flip)
-        ctx.setTransform(cos * flip, sin * flip, -sin, cos, p.x * dpr, p.y * dpr);
+        ctx.setTransform(
+          cos * flip,
+          sin * flip,
+          -sin,
+          cos,
+          p.x * dpr,
+          p.y * dpr,
+        );
         ctx.globalAlpha = a;
 
         if (p.texture) {

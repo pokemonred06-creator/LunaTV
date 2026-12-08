@@ -9,6 +9,7 @@ import {
   Radio,
   Tv,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import {
   Suspense,
@@ -19,7 +20,6 @@ import {
   useState,
 } from 'react';
 import Player from 'video.js/dist/types/player';
-import 'videojs-flvjs';
 
 import {
   deleteFavorite,
@@ -37,7 +37,10 @@ import { parseCustomTimeFormat } from '@/lib/time';
 
 import EpgScrollableRow from '@/components/EpgScrollableRow';
 import PageLayout from '@/components/PageLayout';
-import VideoJsPlayer from '@/components/VideoJsPlayer';
+
+const VideoJsPlayer = dynamic(() => import('@/components/VideoJsPlayer'), {
+  ssr: false,
+});
 
 // --- Interfaces ---
 
@@ -249,6 +252,12 @@ function useLiveCore() {
   const [error, setError] = useState<string | null>(null);
 
   const channelsAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    // Load the FLV Video.js tech asynchronously after initial guide paint.
+    // @ts-expect-error - videojs-flvjs has no types
+    void import('videojs-flvjs').catch(() => {});
+  }, []);
 
   useEffect(() => () => channelsAbortRef.current?.abort(), []);
 

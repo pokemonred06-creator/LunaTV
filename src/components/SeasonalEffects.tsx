@@ -1,12 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import React, {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -17,7 +12,6 @@ import { Renderer, RenderState } from '@/effects/renderer/types';
 
 import MagicalButterfly from './MagicalButterfly';
 import PhysicsSnow from './PhysicsSnow';
-import { generateTextures } from './SeasonalEffectsHelpers';
 import {
   createSummerPhysicsState,
   serializeSummerPhysics,
@@ -94,11 +88,6 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
   backgroundImageUrl,
 }) => {
   const [mounted, setMounted] = useState(false);
-  const [textures, setTextures] = useState<{
-    leaves: string[];
-    petals: string[];
-    snow: string[];
-  }>({ leaves: [], petals: [], snow: [] });
 
   // -- Refs --
   // Use State for host element to trigger effect on mount
@@ -175,13 +164,7 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     if (season === 'off') return 'off';
     if (isActiveSeason(season)) return season;
     return 'off';
-  }, [
-    season,
-    mounted,
-    prefersReduced,
-    isPlayerPage,
-    enabled,
-  ]);
+  }, [season, mounted, prefersReduced, isPlayerPage, enabled]);
 
   const shouldRun = resolvedSeason === 'summer';
 
@@ -259,7 +242,6 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
 
   useEffect(() => {
     setMounted(true);
-    setTextures(generateTextures());
     return () => {
       cancelAnimationFrame(rafRef.current);
       summerWorkerRef.current?.terminate();
@@ -507,8 +489,8 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
   // Seasonal atmosphere tint colours — very subtle overlays that deepen immersion.
   const ATMOSPHERE: Record<string, string> = {
     spring: 'rgba(255, 182, 193, 0.035)', // soft rose
-    summer: 'rgba(15, 40, 100, 0.045)',   // stormy midnight blue
-    autumn: 'rgba(180, 83,   9, 0.040)',  // warm amber
+    summer: 'rgba(15, 40, 100, 0.045)', // stormy midnight blue
+    autumn: 'rgba(180, 83,   9, 0.040)', // warm amber
     winter: 'rgba(186, 220, 255, 0.040)', // cool ice blue
   };
   const atmosphereColor = ATMOSPHERE[resolvedSeason] ?? 'transparent';
@@ -562,8 +544,15 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
         <MagicalButterfly
           count={
             isMobile
-              ? Math.min(2, intensity === 'heavy' ? 6 : intensity === 'normal' ? 4 : 2)
-              : intensity === 'heavy' ? 6 : intensity === 'normal' ? 4 : 2
+              ? Math.min(
+                  2,
+                  intensity === 'heavy' ? 6 : intensity === 'normal' ? 4 : 2,
+                )
+              : intensity === 'heavy'
+                ? 6
+                : intensity === 'normal'
+                  ? 4
+                  : 2
           }
         />
       )}
@@ -571,4 +560,3 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     document.body,
   );
 };
-

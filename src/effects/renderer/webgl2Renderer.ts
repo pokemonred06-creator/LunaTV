@@ -10,11 +10,7 @@ export class WebGL2Renderer implements Renderer {
   private vaoTrail: WebGLVertexArrayObject | null = null;
   private vaoQuad: WebGLVertexArrayObject | null = null;
 
-  // FBOs for Ping-Pong
-  private fbo1: WebGLFramebuffer | null = null;
-  private tex1: WebGLTexture | null = null;
-  private fbo2: WebGLFramebuffer | null = null;
-  private tex2: WebGLTexture | null = null;
+  // FBO for distortion/normal map
   private fboDistort: WebGLFramebuffer | null = null;
   private texDistort: WebGLTexture | null = null;
   private texBG: WebGLTexture | null = null;
@@ -29,7 +25,6 @@ export class WebGL2Renderer implements Renderer {
   private lastTrailsVersion = -1;
   private uDropRes: WebGLUniformLocation | null = null;
   private uTrailRes: WebGLUniformLocation | null = null;
-  private uTrailPass: WebGLUniformLocation | null = null;
   private uCompositeTexBG: WebGLUniformLocation | null = null;
   private uCompositeTexDistort: WebGLUniformLocation | null = null;
   private uCompositeRes: WebGLUniformLocation | null = null;
@@ -107,8 +102,6 @@ export class WebGL2Renderer implements Renderer {
     const deleteTex = (tex: WebGLTexture | null) => {
       if (tex) gl.deleteTexture(tex);
     };
-    deleteTex(this.tex1);
-    deleteTex(this.tex2);
     deleteTex(this.texDistort);
     deleteTex(this.texBG);
     deleteTex(this.texSprites);
@@ -116,8 +109,6 @@ export class WebGL2Renderer implements Renderer {
     const deleteFBO = (fbo: WebGLFramebuffer | null) => {
       if (fbo) gl.deleteFramebuffer(fbo);
     };
-    deleteFBO(this.fbo1);
-    deleteFBO(this.fbo2);
     deleteFBO(this.fboDistort);
 
     gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -130,10 +121,6 @@ export class WebGL2Renderer implements Renderer {
     this.vaoTrail = null;
     this.vaoQuad = null;
     this.vaoSprite = null;
-    this.fbo1 = null;
-    this.tex1 = null;
-    this.fbo2 = null;
-    this.tex2 = null;
     this.fboDistort = null;
     this.texDistort = null;
     this.texBG = null;
@@ -147,7 +134,6 @@ export class WebGL2Renderer implements Renderer {
     this.spriteInstanceData = new Float32Array(0);
     this.uDropRes = null;
     this.uTrailRes = null;
-    this.uTrailPass = null;
     this.uCompositeTexBG = null;
     this.uCompositeTexDistort = null;
     this.uCompositeRes = null;
@@ -183,7 +169,6 @@ export class WebGL2Renderer implements Renderer {
     this.programComposite = this.createProgram(vsComposite, fsComposite);
     this.uDropRes = gl.getUniformLocation(this.programDrop, 'u_res');
     this.uTrailRes = gl.getUniformLocation(this.programTrail, 'u_res');
-    this.uTrailPass = gl.getUniformLocation(this.programTrail, 'u_pass');
     this.uCompositeTexBG = gl.getUniformLocation(
       this.programComposite,
       'u_texBG',
@@ -362,20 +347,12 @@ export class WebGL2Renderer implements Renderer {
     };
 
     deleteTex(this.texBG);
-    deleteTex(this.tex1);
-    deleteTex(this.tex2);
     deleteTex(this.texDistort);
 
-    deleteFBO(this.fbo1);
-    deleteFBO(this.fbo2);
     deleteFBO(this.fboDistort);
 
     this.texBG = null;
-    this.tex1 = null;
-    this.tex2 = null;
     this.texDistort = null;
-    this.fbo1 = null;
-    this.fbo2 = null;
     this.fboDistort = null;
     this.lastUploadedBG = null;
 
@@ -429,13 +406,6 @@ export class WebGL2Renderer implements Renderer {
       );
       return { fbo, tex };
     };
-
-    const r1 = createFBO();
-    this.fbo1 = r1.fbo;
-    this.tex1 = r1.tex;
-    const r2 = createFBO();
-    this.fbo2 = r2.fbo;
-    this.tex2 = r2.tex;
 
     // Distortion FBO (Normals/Offsets)
     const rd = createFBO();
@@ -730,22 +700,19 @@ export class WebGL2Renderer implements Renderer {
 
     gl.viewport(0, 0, this.fbWidth, this.fbHeight);
 
-    // 1. Trail Ping-Pong (Decay/Accumulation)
-    const srcFbo = this.fbo1;
-    const srcTex = this.tex1;
-    const dstFbo = this.fbo2;
-    const dstTex = this.tex2;
-    this.fbo1 = dstFbo;
-    this.tex1 = dstTex;
-    this.fbo2 = srcFbo;
-    this.tex2 = srcTex;
+    const hasTrails = state.trailsData
+      ? state.trailsData.length > 0
+      : state.trails.length > 0;
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
-    gl.useProgram(programTrail);
-    gl.clearColor(0, 0, 0, 0);
+    // --- PASS 1: Distortion Map (Normals / Specular / Mask) ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboDistort);
+    gl.clearColor(0.5, 0.5, 0, 0); // Neutral Normal (0.5, 0.5)
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    const hasTrails = state.trailsData ? state.trailsData.length > 0 : state.trails.length > 0;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    // A. Fill Distortion from Trails
     if (hasTrails) {
       const needUpload = state.trailsVersion !== this.lastTrailsVersion;
       if (needUpload) {
@@ -777,38 +744,23 @@ export class WebGL2Renderer implements Renderer {
         this.lastTrailsVersion = state.trailsVersion;
       }
 
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(programTrail);
       gl.uniform2f(
         this.uTrailRes,
         Math.max(1, this.cssWidth),
         Math.max(1, this.cssHeight),
       );
-      gl.uniform1i(this.uTrailPass, 0); // Pass 0: Decay Accumulation
       gl.bindVertexArray(this.vaoTrail);
-      const numTrails = state.trailsData ? state.trailsData.length / 6 : state.trails.length;
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, numTrails);
-    }
-
-    // --- PASS 2: Distortion Map (Normals / Offsets) ---
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboDistort);
-    gl.clearColor(0.5, 0.5, 0, 0); // Neutral Normal (0.5, 0.5)
-    gl.clear(gl.COLOR_BUFFER_BIT);
-
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-
-    // A. Fill Distortion from Trails
-    if (hasTrails) {
-      gl.useProgram(programTrail);
-      gl.uniform1i(this.uTrailPass, 1); // Pass 1: Distortion/Normals
-      gl.bindVertexArray(this.vaoTrail);
-      const numTrails = state.trailsData ? state.trailsData.length / 6 : state.trails.length;
+      const numTrails = state.trailsData
+        ? state.trailsData.length / 6
+        : state.trails.length;
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, numTrails);
     }
 
     // B. Fill Distortion from Drops
-    const hasDrops = state.dropsData ? state.dropsData.length > 0 : state.drops.length > 0;
+    const hasDrops = state.dropsData
+      ? state.dropsData.length > 0
+      : state.drops.length > 0;
     if (hasDrops) {
       gl.useProgram(programDrop);
       const needUpload = state.dropsVersion !== this.lastDropsVersion;
@@ -850,7 +802,9 @@ export class WebGL2Renderer implements Renderer {
         Math.max(1, this.cssHeight),
       );
       gl.bindVertexArray(this.vaoDrop);
-      const numDrops = state.dropsData ? state.dropsData.length / 9 : state.drops.length;
+      const numDrops = state.dropsData
+        ? state.dropsData.length / 9
+        : state.drops.length;
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, numDrops);
     }
 
@@ -1088,25 +1042,28 @@ void main() {
   
   if (d > 0.48) discard; // Slightly smaller cutoff to account for distortion
   
-  // Normal mapping (Spherical + Distortion)
-  // We need to perturb the normal to match the new shape "feeling"
-  // z = sqrt(1 - x^2 - y^2)
+  // Convex meniscus normal with gravity-shifted lower belly
   float z = sqrt(max(0.0, 0.25 - d * d));
-  vec3 normal = normalize(vec3(p.x, p.y, z));
-  
+  float bellyY = p.y - 0.08 * v_stretch;
+  vec3 normal = normalize(vec3(p.x, bellyY, z));
+
   if (v_radius > 2.5) {
-      // Add surface noise to normal (glass defects) for static drops only
-      normal.xy += (noise - 0.5) * 0.1;
+      // Add subtle surface noise to normal (glass defects) for static drops only
+      normal.xy += (noise - 0.5) * 0.08;
       normal = normalize(normal);
   }
-  
-  // Specular highlight
-  vec3 lightDir = normalize(vec3(0.5, 0.5, 1.0));
-  float spec = pow(max(dot(normal, lightDir), 0.0), 30.0);
-  
+
+  // Dual specular highlights + Fresnel rim term
+  vec3 primaryLightDir = normalize(vec3(-0.45, -0.55, 1.0));
+  vec3 bounceLightDir = normalize(vec3(0.4, 0.65, 0.7));
+  float primarySpec = pow(max(dot(normal, primaryLightDir), 0.0), 42.0) * 1.15;
+  float secondarySpec = pow(max(dot(normal, bounceLightDir), 0.0), 10.0) * 0.35;
+  float fresnel = pow(1.0 - clamp(normal.z, 0.0, 1.0), 2.5) * 0.22;
+  float spec = clamp(primarySpec + secondarySpec + fresnel, 0.0, 1.0);
+
   // Mask for composition
   float mask = smoothstep(0.48, 0.42, d);
-  
+
   // Pack normals: rg=normal.xy (0..1), b=spec, a=mask
   fragColor = vec4(normal.xy * 0.5 + 0.5, spec, mask);
 }
@@ -1144,42 +1101,37 @@ const fsTrail = `#version 300 es
 precision mediump float;
 in float v_life;
 in vec2 v_localUV;
-uniform int u_pass;
 out vec4 fragColor;
 void main() {
   float mask = smoothstep(0.0, 0.2, v_life);
-  if (u_pass == 0) {
-    fragColor = vec4(0.0, 0.0, 1.0, mask * 0.4);
-  } else {
-    // Normal/Distortion for trail
-    float x = v_localUV.x * 2.0; // -1.0 to 1.0
+  // Normal/Distortion for trail
+  float x = v_localUV.x * 2.0; // -1.0 to 1.0
 
-    // Organic wobble and unevenness (simplified to 1 sin call)
-    float wobble = sin(v_localUV.y * 15.0 + v_life * 3.0) * 0.15;
+  // Organic wobble and unevenness (simplified to 1 sin call)
+  float wobble = sin(v_localUV.y * 15.0 + v_life * 3.0) * 0.15;
 
-    float adjustedX = x + wobble;
-    float dist = abs(adjustedX);
-    if (dist > 1.0) discard;
+  float adjustedX = x + wobble;
+  float dist = abs(adjustedX);
+  if (dist > 1.0) discard;
 
-    // Meniscus profile: flatter in middle, curved edges
-    float z = pow(1.0 - pow(dist, 3.0), 0.5);
+  // Meniscus profile: flatter in middle, curved edges
+  float z = pow(1.0 - pow(dist, 3.0), 0.5);
 
-    vec3 normal = normalize(vec3(adjustedX, wobble * 2.0, z));
+  vec3 normal = normalize(vec3(adjustedX, wobble * 2.0, z));
 
-    // Tighter, brighter specular highlight
-    vec3 lightDir = normalize(vec3(0.5, 0.5, 1.0));
-    float spec = pow(max(dot(normal, lightDir), 0.0), 25.0) * mask * 1.5;
+  // Tighter, brighter specular highlight
+  vec3 lightDir = normalize(vec3(-0.45, -0.55, 1.0));
+  float spec = pow(max(dot(normal, lightDir), 0.0), 25.0) * mask * 1.4;
 
-    // Breakup as the trail dries (older = lower life) - using a cheap repeating saw-tooth pattern
-    float edgeMask = smoothstep(1.0, 0.7, dist);
-    float breakup = smoothstep(0.1, 0.5, fract(v_localUV.y * 5.0) * 0.5 + v_life);
+  // Breakup as the trail dries (older = lower life) - using a cheap repeating saw-tooth pattern
+  float edgeMask = smoothstep(1.0, 0.7, dist);
+  float breakup = smoothstep(0.1, 0.5, fract(v_localUV.y * 5.0) * 0.5 + v_life);
 
-    float finalMask = mask * edgeMask * breakup * 0.55;
-    if (finalMask < 0.01) discard;
+  float finalMask = mask * edgeMask * breakup * 0.55;
+  if (finalMask < 0.01) discard;
 
-    // Pack: RG=Normal, B=Spec, A=Mask
-    fragColor = vec4(normal.xy * 0.5 + 0.5, spec, finalMask);
-  }
+  // Pack: RG=Normal, B=Spec, A=Mask
+  fragColor = vec4(normal.xy * 0.5 + 0.5, spec, finalMask);
 }
 `;
 
@@ -1215,8 +1167,6 @@ void main() {
   float mask = distort.a;
   
   // 1. Refraction Offset (Lens effect)
-  // 1. Refraction Offset (Lens effect)
-  // Increased strength for "dynamic shaping"
   float strength = 0.12;
   
   // Chromatic Aberration: Different wavelengths bend differently
@@ -1260,21 +1210,31 @@ void main() {
   
   // 3. Highlight/Lighting on droplets
   if (mask > 0.01) {
-    // Apply Refracted Image Color to the Drop
-    // Blend logic: we want to see the DOM through the drop (Transparency),
-    // but also see the refracted poster (color/shape).
-    // Scaling by 0.4 gives 40% Poster visibility, 60% DOM visibility.
-    // We check bgBase.a so we don't darken the clear/search page.
-    float contentAlpha = bgBase.a * 0.4;
-    
-    bg.rgb = refractedColor * contentAlpha;
-    // Set base alpha (Pre-multiplied)
-    bg.a = contentAlpha; 
+    // Procedural ambient sky refraction when no poster texture is present
+    vec2 skyUV = clamp(uv + normal * 0.18, 0.0, 1.0);
+    vec3 skyAmbient = mix(
+      vec3(0.18, 0.28, 0.45),
+      vec3(0.55, 0.68, 0.85),
+      1.0 - skyUV.y
+    );
 
-    // Boost specular massively during flash (Reflecting the light)
-    float activeSpec = spec + (u_flash * 2.5 * spec); 
-    
-    bg.rgb += activeSpec * 0.6;
+    float hasBg = step(0.01, bgBase.a);
+    float contentAlpha = mix(0.18 * mask, bgBase.a * 0.4, hasBg);
+    vec3 lensSource = mix(skyAmbient, refractedColor, hasBg);
+
+    // Fresnel contact-angle edge darkening + lower-belly caustic focus
+    float fresnelEdge = clamp(dot(normal, normal), 0.0, 1.0);
+    float caustic = max(0.0, normal.y) * mask * 0.22;
+
+    bg.rgb = lensSource * contentAlpha * (1.0 - fresnelEdge * 0.35);
+    bg.rgb += vec3(0.88, 0.94, 1.0) * caustic;
+    bg.a = contentAlpha;
+
+    // Boost specular and directional rim illumination during lightning flash
+    float activeSpec = spec + (u_flash * 2.5 * spec);
+    float lightningRim = u_flash * (fresnelEdge * 0.45 + activeSpec * 0.35);
+
+    bg.rgb += activeSpec * 0.6 + vec3(0.82, 0.91, 1.0) * lightningRim;
     bg.rgb += mask * 0.03;
     
     // Alpha Management:
@@ -1287,7 +1247,7 @@ void main() {
     bg.rgb += addedBody;
     
     // Ensure minimum shape visibility via alpha
-    float dropAlpha = mask * 0.1 + activeSpec; 
+    float dropAlpha = mask * 0.1 + activeSpec + caustic * 0.5 + lightningRim * 0.5;
     bg.a = max(bg.a, dropAlpha);
     
     // Boost contrast inside drop

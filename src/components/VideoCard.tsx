@@ -299,7 +299,8 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
       // Pass truncated description for immediate loading UI
       if (desc) params.set('desc', desc.substring(0, 500));
 
-      if (!source && !id && poster) params.set('cover', poster);
+      if ((!source || source === 'douban' || !id) && poster)
+        params.set('cover', poster);
 
       if (origin === 'live' && source && id) {
         return `/live?source=${source.replace('live_', '')}&id=${id.replace('live_', '')}`;
@@ -308,6 +309,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(
       if (
         source &&
         id &&
+        source !== 'douban' &&
         !from?.includes('douban') &&
         (!isAggregate || (source && id))
       ) {

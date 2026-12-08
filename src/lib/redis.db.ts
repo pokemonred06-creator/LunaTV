@@ -56,6 +56,30 @@ export class RedisStorage
     }
   }
 
+  private async scanKeys(pattern: string): Promise<string[]> {
+    const clientWithScan = this.client as RedisClientType & {
+      scanIterator?: (options: {
+        MATCH: string;
+        COUNT: number;
+      }) => AsyncIterable<string | string[]>;
+    };
+    if (typeof clientWithScan.scanIterator === 'function') {
+      const found: string[] = [];
+      for await (const key of clientWithScan.scanIterator({
+        MATCH: pattern,
+        COUNT: 100,
+      })) {
+        if (Array.isArray(key)) {
+          for (const k of key) found.push(String(k));
+        } else {
+          found.push(String(key));
+        }
+      }
+      return found;
+    }
+    return this.client.keys(pattern);
+  }
+
   // --- Core (IStorage) ---
 
   async getPlayRecord(
@@ -80,7 +104,7 @@ export class RedisStorage
     userName: string,
   ): Promise<Record<string, PlayRecord>> {
     await this.ensureConnected();
-    const keys = await this.client.keys(`record:${userName}:*`);
+    const keys = await this.scanKeys(`record:${userName}:*`);
     const result: Record<string, PlayRecord> = {};
     if (keys.length === 0) return result;
     const values = await this.client.mGet(keys);
@@ -116,7 +140,7 @@ export class RedisStorage
 
   async getAllFavorites(userName: string): Promise<Record<string, Favorite>> {
     await this.ensureConnected();
-    const keys = await this.client.keys(`fav:${userName}:*`);
+    const keys = await this.scanKeys(`fav:${userName}:*`);
     const result: Record<string, Favorite> = {};
     if (keys.length === 0) return result;
     const values = await this.client.mGet(keys);
@@ -166,10 +190,10 @@ export class RedisStorage
 
   async deleteUser(userName: string): Promise<void> {
     await this.ensureConnected();
-    const keys = await this.client.keys(`u:${userName}:*`);
+    const keys = await this.scanKeys(`u:${userName}:*`);
     // Also delete records/favs
-    const recKeys = await this.client.keys(`record:${userName}:*`);
-    const favKeys = await this.client.keys(`fav:${userName}:*`);
+    const recKeys = await this.scanKeys(`record:${userName}:*`);
+    const favKeys = await this.scanKeys(`fav:${userName}:*`);
     const allKeys = [...keys, ...recKeys, ...favKeys];
     if (allKeys.length > 0) {
       await this.client.del(allKeys);
@@ -215,8 +239,8 @@ export class RedisStorage
   }
 
   async getAllUsers(): Promise<string[]> {
-    // This is expensive with KEYS, but acceptable for admin use
-    const keys = await this.client.keys('u:*:pwd');
+    await this.ensureConnected();
+    const keys = await this.scanKeys('u:*:pwd');
     return keys
       .map((k) => {
         const match = k.match(/^u:(.+?):pwd$/);
@@ -259,7 +283,8 @@ export class RedisStorage
   async getAllSkipConfigs(
     userName: string,
   ): Promise<Record<string, SkipConfig>> {
-    const keys = await this.client.keys(`skip:${userName}:*`);
+    await this.ensureConnected();
+    const keys = await this.scanKeys(`skip:${userName}:*`);
     const result: Record<string, SkipConfig> = {};
     for (const k of keys) {
       const val = await this.client.get(k);

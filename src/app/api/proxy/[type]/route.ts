@@ -38,6 +38,11 @@ const MAX_ACTIVE_FFMPEG_RELAYS = Math.max(
 );
 let activeFfmpegRelays = 0;
 
+const DEBUG_PROXY = process.env.DEBUG_PROXY === 'true';
+function debugLog(...args: unknown[]) {
+  if (DEBUG_PROXY) console.log(...args);
+}
+
 const TRANSPARENT_GIF_1X1 = Uint8Array.from([
   71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 0, 0, 0, 255, 255, 255, 33,
   249, 4, 1, 0, 0, 1, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59,
@@ -78,9 +83,9 @@ async function fetchWithValidatedRedirects(
       throw new Error(`SSRF Blocked: ${current}`);
     }
 
-    console.log(`[Proxy] Hop ${hop}: Fetching ${current}`);
+    debugLog(`[Proxy] Hop ${hop}: Fetching ${current}`);
     const res = await guardedFetch(current, { ...init, redirect: 'manual' });
-    console.log(`[Proxy] Hop ${hop} Status: ${res.status}`);
+    debugLog(`[Proxy] Hop ${hop} Status: ${res.status}`);
 
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
@@ -522,7 +527,7 @@ export async function GET(request: NextRequest, props: ProxyParams) {
         // ignore
       }
       latest = await fetchUpstream(activeUrl.toString(), headers, 0);
-      console.log(
+      debugLog(
         `[Proxy] ${label} transient-403 retry ${i}/6 status=${latest.status}`,
       );
       if (latest.ok || latest.status !== 403) {
@@ -535,11 +540,11 @@ export async function GET(request: NextRequest, props: ProxyParams) {
   try {
     let upstreamRes: Response;
     try {
-      console.log(
+      debugLog(
         `[Proxy] Fetching ${type}: ${activeUrl.toString().substring(0, 150)}`,
       );
       upstreamRes = await fetchUpstream(activeUrl.toString(), upstreamHeaders);
-      console.log(
+      debugLog(
         `[Proxy] Upstream Status: ${upstreamRes.status} for ${activeUrl.hostname}`,
       );
       upstreamRes = await retryTransient403(
@@ -558,9 +563,9 @@ export async function GET(request: NextRequest, props: ProxyParams) {
       triedHttpFallback = true;
       activeUrl = new URL(httpFallbackUrl);
       upstreamHeaders = buildHeaders(activeUrl);
-      console.log(`[Proxy] Trying HTTP fallback: ${activeUrl.toString()}`);
+      debugLog(`[Proxy] Trying HTTP fallback: ${activeUrl.toString()}`);
       upstreamRes = await fetchUpstream(activeUrl.toString(), upstreamHeaders);
-      console.log(`[Proxy] Upstream (Fallback) Status: ${upstreamRes.status}`);
+      debugLog(`[Proxy] Upstream (Fallback) Status: ${upstreamRes.status}`);
       upstreamRes = await retryTransient403(
         upstreamRes,
         upstreamHeaders,
@@ -570,7 +575,7 @@ export async function GET(request: NextRequest, props: ProxyParams) {
 
     // Multi-stage retry for 403 rejections (often due to anti-hotlinking)
     if (upstreamRes.status === 403) {
-      console.log(
+      debugLog(
         `[Proxy] Upstream 403, starting retry strategies for ${activeUrl.hostname}...`,
       );
       const retryStrategies: Record<string, string | undefined>[] = [
@@ -601,7 +606,7 @@ export async function GET(request: NextRequest, props: ProxyParams) {
           }
         }
 
-        console.log(
+        debugLog(
           `[Proxy] Retry Strategy ${i + 1}/${retryStrategies.length} for ${activeUrl.hostname}...`,
         );
         await upstreamRes.body?.cancel().catch(() => {});
@@ -611,7 +616,7 @@ export async function GET(request: NextRequest, props: ProxyParams) {
           nextHeaders,
           `Strategy ${i + 1}`,
         );
-        console.log(`[Proxy] Strategy ${i + 1} Status: ${upstreamRes.status}`);
+        debugLog(`[Proxy] Strategy ${i + 1} Status: ${upstreamRes.status}`);
         if (upstreamRes.ok) break;
       }
     }
@@ -684,18 +689,14 @@ export async function GET(request: NextRequest, props: ProxyParams) {
     let inspected = isBinaryRange
       ? { prefix: new Uint8Array(), body: upstreamRes.body! }
       : await inspectStreamResponse(upstreamRes);
-    let detected = detectLiveStreamType(
-      inspected.prefix,
-      upstreamContentType,
-    );
+    let detected = detectLiveStreamType(inspected.prefix, upstreamContentType);
     // A generic media target can turn out to be HLS after redirects or content
     // sniffing. Discard a partial response before rewriting that manifest too.
     if (
       range &&
       upstreamRes.status === 206 &&
       (detected === 'm3u8' ||
-        guessLiveStreamType(upstreamRes.url || activeUrl.toString()) ===
-          'm3u8')
+        guessLiveStreamType(upstreamRes.url || activeUrl.toString()) === 'm3u8')
     ) {
       await inspected.body.cancel().catch(() => {});
       const fullHeaders = { ...lastUpstreamHeaders };
