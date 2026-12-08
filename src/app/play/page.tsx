@@ -2242,7 +2242,7 @@ function PlayPageClient() {
                 data-inline-portrait-fit={
                   portraitFrameStyle ? portraitInlineHeight : undefined
                 }
-                className='vod-player-frame relative w-full aspect-video lg:aspect-auto lg:h-full bg-black rounded-xl overflow-hidden shadow-2xl'
+                className='vod-player-frame relative z-20 w-full aspect-video lg:aspect-auto lg:h-full bg-black rounded-xl overflow-hidden shadow-2xl'
                 style={portraitFrameStyle}
               >
                 {/* 核心播放器组件 */}

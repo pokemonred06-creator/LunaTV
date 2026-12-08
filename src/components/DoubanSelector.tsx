@@ -345,7 +345,7 @@ const DoubanSelector: React.FC<DoubanSelectorProps> = ({
         onKeyDownCapture={handlePageScrollKeys}
       >
         <div
-          className='absolute top-1 bottom-1 bg-white dark:bg-gray-600 rounded-full shadow-sm transition-all duration-300 ease-out pointer-events-none'
+          className='festival-selector-pill absolute top-1 bottom-1 bg-white dark:bg-gray-600 rounded-full shadow-sm transition-all duration-300 ease-out pointer-events-none'
           style={{
             left: `${indicatorStyle.left}px`,
             width: `${indicatorStyle.width}px`,

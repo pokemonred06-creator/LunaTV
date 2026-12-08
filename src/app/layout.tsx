@@ -3,6 +3,8 @@ import type { Metadata, Viewport } from 'next';
 // import { Inter } from 'next/font/google';
 import './globals.css';
 
+import { getAuthSession } from '@/lib/auth/server';
+import { isOwnerUsername } from '@/lib/auth/shared';
 import { getConfig } from '@/lib/config';
 import { resolveActiveFestival } from '@/lib/festivals';
 
@@ -13,7 +15,7 @@ import {
   SeasonalEffectsInitialConfig,
   SeasonalEffectsProvider,
 } from '../components/SeasonalEffectsProvider';
-import { SiteProvider } from '../components/SiteProvider';
+import { type SiteAuthInfo, SiteProvider } from '../components/SiteProvider';
 import { ThemeProvider } from '../components/ThemeProvider';
 
 // const inter = Inter({ subsets: ['latin'] });
@@ -71,6 +73,11 @@ export default async function RootLayout({
     type: 'movie' | 'tv';
     query: string;
   }[];
+  let configuredUsers: {
+    username: string;
+    role?: 'owner' | 'admin' | 'user';
+    banned?: boolean;
+  }[] = [];
   if (storageType !== 'localstorage') {
     const config = await getConfig();
     siteName = config.SiteConfig.SiteName;
@@ -85,6 +92,7 @@ export default async function RootLayout({
     doubanImageProxyType = config.SiteConfig.DoubanImageProxyType;
     doubanImageProxy = config.SiteConfig.DoubanImageProxy;
     disableYellowFilter = config.SiteConfig.DisableYellowFilter;
+    configuredUsers = config.UserConfig?.Users || [];
     customCategories = config.CustomCategories.filter(
       (category) => !category.disabled,
     ).map((category) => ({
@@ -99,6 +107,25 @@ export default async function RootLayout({
         ...config.SiteConfig.SeasonalEffects,
       };
     }
+  }
+
+  let initialAuthInfo: SiteAuthInfo | null = null;
+  try {
+    const session = await getAuthSession();
+    if (session?.username) {
+      const matchedUser = configuredUsers.find(
+        (u) => u.username === session.username && !u.banned,
+      );
+      const role: SiteAuthInfo['role'] = isOwnerUsername(session.username)
+        ? 'owner'
+        : matchedUser?.role || session.role || 'user';
+      initialAuthInfo = {
+        username: session.username,
+        role,
+      };
+    }
+  } catch {
+    initialAuthInfo = null;
   }
 
   const initialFestival = resolveActiveFestival({
@@ -162,7 +189,11 @@ export default async function RootLayout({
         >
           <LanguageProvider>
             <SeasonalEffectsProvider initialConfig={seasonalEffects}>
-              <SiteProvider siteName={siteName} announcement={announcement}>
+              <SiteProvider
+                siteName={siteName}
+                announcement={announcement}
+                initialAuthInfo={initialAuthInfo}
+              >
                 {children}
                 <GlobalErrorIndicator />
                 <DebugConsole />

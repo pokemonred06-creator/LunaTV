@@ -5,16 +5,15 @@ function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const prefix = `${name}=`;
 
-  // Robust loop is safer than regex for edge-case characters
-  const parts = document.cookie.split('; ');
+  const parts = document.cookie.split(';');
   for (const part of parts) {
-    if (part.startsWith(prefix)) return part.slice(prefix.length);
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) return trimmed.slice(prefix.length);
   }
   return null;
 }
 
-export function getAuthInfoFromBrowserCookie(): AuthInfo | null {
-  const raw = getCookie('auth-user');
+function parseAuthCookieValue(raw: string | null): AuthInfo | null {
   if (!raw) return null;
 
   try {
@@ -40,4 +39,11 @@ export function getAuthInfoFromBrowserCookie(): AuthInfo | null {
   } catch {
     return null;
   }
+}
+
+export function getAuthInfoFromBrowserCookie(): AuthInfo | null {
+  return (
+    parseAuthCookieValue(getCookie('auth-user')) ??
+    parseAuthCookieValue(getCookie('auth'))
+  );
 }

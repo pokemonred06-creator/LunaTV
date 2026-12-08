@@ -904,7 +904,7 @@ function LivePageClient() {
               bg-black overflow-hidden rounded-2xl
               border border-slate-800/80 shadow-[0_4px_30px_rgba(0,0,0,0.5)]
               transition-all duration-300
-              ${playerFocused ? 'ring-2 ring-blue-500/50 shadow-[0_0_25px_rgba(59,130,246,0.3)]' : ''}
+              ${playerFocused ? 'ring-2 ring-brand-500/50 shadow-[0_0_25px_var(--festival-glow,rgba(139,92,246,0.3))]' : ''}
               [&_.video-js]:w-full [&_.video-js]:h-full
               [&_.vjs-tech]:object-contain
             `}
@@ -1012,7 +1012,7 @@ function LivePageClient() {
               >
                 <p>{playbackFailure}</p>
                 <button
-                  className='mt-2 rounded-lg bg-blue-600 px-4 py-2'
+                  className='mt-2 rounded-lg bg-brand-600 px-4 py-2'
                   onClick={() => {
                     setPlaybackFailure('');
                     setPlaybackRetry((value) => value + 1);
@@ -1027,7 +1027,7 @@ function LivePageClient() {
             {isStreamLoading && (
               <div className='absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm text-white z-20 pointer-events-none'>
                 <div className='flex flex-col items-center gap-3'>
-                  <Loader2 className='w-10 h-10 animate-spin text-blue-500' />
+                  <Loader2 className='w-10 h-10 animate-spin text-brand-500' />
                   <span className='text-sm font-medium tracking-wide text-slate-300'>
                     Connecting Stream...
                   </span>
@@ -1067,7 +1067,7 @@ function LivePageClient() {
                         </span>
                       </h2>
                       <div className='flex items-center gap-2 text-xs text-slate-400 mt-1'>
-                        <span className='px-2 py-0.5 bg-blue-950/40 border border-blue-900/30 text-blue-400 font-medium rounded-md'>
+                        <span className='px-2 py-0.5 bg-brand-950/40 border border-brand-900/30 text-brand-400 font-medium rounded-md'>
                           {currentSource?.name}
                         </span>
                         <span className='truncate opacity-70'>
@@ -1129,7 +1129,7 @@ function LivePageClient() {
               onClick={() => setActiveTab('channels')}
               className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
                 activeTab === 'channels'
-                  ? 'text-white bg-blue-600 shadow-md shadow-blue-900/20'
+                  ? 'text-white bg-brand-600 shadow-md shadow-brand-900/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
               }`}
             >
@@ -1139,7 +1139,7 @@ function LivePageClient() {
               onClick={() => setActiveTab('sources')}
               className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
                 activeTab === 'sources'
-                  ? 'text-white bg-blue-600 shadow-md shadow-blue-900/20'
+                  ? 'text-white bg-brand-600 shadow-md shadow-brand-900/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
               }`}
             >
@@ -1175,7 +1175,7 @@ function LivePageClient() {
                         onClick={() => handleGroupChange(g)}
                         className={`whitespace-nowrap px-4 py-2.5 lg:px-5 lg:py-3 rounded-xl text-sm font-extrabold tracking-wide border transition-all duration-200 ${
                           selectedGroup === g
-                            ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-900/10'
+                            ? 'bg-brand-600 text-white border-brand-500 shadow-md shadow-brand-900/10'
                             : 'bg-slate-800/40 text-slate-300 border-slate-700/30 hover:bg-slate-800 hover:text-white'
                         }`}
                       >
@@ -1201,7 +1201,7 @@ function LivePageClient() {
               >
                 {isChannelLoading ? (
                   <div className='flex flex-col items-center justify-center h-48 text-slate-400'>
-                    <Loader2 className='w-8 h-8 animate-spin mb-2 text-blue-500' />
+                    <Loader2 className='w-8 h-8 animate-spin mb-2 text-brand-500' />
                     <span className='text-xs font-medium'>
                       Loading channel list...
                     </span>
@@ -1225,7 +1225,7 @@ function LivePageClient() {
                           onClick={() => handleChannelSelect(c)}
                           className={`w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-all duration-200 group border ${
                             c.id === currentChannel?.id
-                              ? 'bg-blue-600/10 border-blue-500/40 text-blue-400 shadow-md'
+                              ? 'bg-brand-600/10 border-brand-500/40 text-brand-400 shadow-md'
                               : availabilityState === 'unavailable' ||
                                   availabilityState === 'unsupported'
                                 ? 'border-transparent text-slate-500 hover:bg-slate-800/20 hover:text-slate-300 opacity-70'
@@ -1235,7 +1235,7 @@ function LivePageClient() {
                           <div
                             className={`w-9 h-9 bg-slate-950/60 rounded-lg overflow-hidden shrink-0 flex items-center justify-center border transition-all duration-200 ${
                               c.id === currentChannel?.id
-                                ? 'border-blue-500/40'
+                                ? 'border-brand-500/40'
                                 : 'border-slate-850'
                             }`}
                           >
@@ -1301,14 +1301,14 @@ function LivePageClient() {
                   onClick={() => handleSourceChange(s)}
                   className={`w-full text-left p-3.5 rounded-2xl flex items-center gap-3 border transition-all duration-200 ${
                     currentSource?.key === s.key
-                      ? 'border-blue-500/50 bg-blue-600/10 shadow-md shadow-blue-900/10'
+                      ? 'border-brand-500/50 bg-brand-600/10 shadow-md shadow-brand-900/10'
                       : 'border-transparent bg-slate-900/40 hover:bg-slate-850'
                   }`}
                 >
                   <div
                     className={`p-2.5 rounded-xl ${
                       currentSource?.key === s.key
-                        ? 'bg-blue-600/20 text-blue-400'
+                        ? 'bg-brand-600/20 text-brand-400'
                         : 'bg-slate-850 text-slate-500'
                     }`}
                   >

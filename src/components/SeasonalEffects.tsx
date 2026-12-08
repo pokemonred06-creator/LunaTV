@@ -1,6 +1,5 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -128,13 +127,26 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     trailsVersion: 0,
   });
 
-  // -- Context/Path Hooks --
-  const pathname = usePathname();
-  const isPlayerPage =
-    pathname === '/play' ||
-    pathname?.startsWith('/play/') ||
-    pathname === '/live' ||
-    pathname?.startsWith('/live/');
+  // -- Fullscreen State (pause ambient canvas only during native fullscreen) --
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncFullscreen = () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      setIsFullscreen(
+        Boolean(document.fullscreenElement || doc.webkitFullscreenElement),
+      );
+    };
+    syncFullscreen();
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
   const [forceCanvas, setForceCanvas] = useState(false);
 
   // -- Media Query Hooks --
@@ -169,15 +181,15 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     Boolean(activeFestival) &&
     decorationLevel !== 'subtle' &&
     !prefersReduced &&
-    !isPlayerPage;
+    !isFullscreen;
 
   const resolvedSeason: ActiveSeason | 'off' = useMemo(() => {
-    if (!mounted || prefersReduced || isPlayerPage || !enabled) return 'off';
+    if (!mounted || prefersReduced || isFullscreen || !enabled) return 'off';
     if (season === 'auto') return getCurrentSeason();
     if (season === 'off') return 'off';
     if (isActiveSeason(season)) return season;
     return 'off';
-  }, [season, mounted, prefersReduced, isPlayerPage, enabled]);
+  }, [season, mounted, prefersReduced, isFullscreen, enabled]);
 
   const shouldRun = !showFestivalCanvas && resolvedSeason === 'summer';
 
@@ -497,7 +509,7 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     }
   }, [rect]);
 
-  if (!enabled || !mounted || prefersReduced || isPlayerPage) return null;
+  if (!enabled || !mounted || prefersReduced || isFullscreen) return null;
   if (resolvedSeason === 'off' && !showFestivalCanvas) return null;
 
   // Seasonal atmosphere tint colours — very subtle overlays that deepen immersion.

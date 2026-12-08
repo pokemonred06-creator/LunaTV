@@ -20,6 +20,7 @@ import { checkForUpdates, UpdateStatus } from '@/lib/version_check';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 
 import { useOptionalSeasonalEffects } from './SeasonalEffectsProvider';
+import { useSite } from './SiteProvider';
 import { themeOptions } from './ThemeToggle';
 import { VersionPanel } from './VersionPanel';
 
@@ -193,9 +194,13 @@ const ChangePasswordModal = ({
 const SettingsModal = ({
   isOpen,
   onClose,
+  canManageSite = false,
+  onOpenAdmin,
 }: {
   isOpen: boolean;
   onClose: () => void;
+  canManageSite?: boolean;
+  onOpenAdmin?: () => void;
 }) => {
   const { theme, setTheme } = useTheme();
   const seasonal = useOptionalSeasonalEffects();
@@ -399,6 +404,29 @@ const SettingsModal = ({
                 onChange={(enabled) => seasonal.setUserFestivalOptOut(!enabled)}
               />
             )}
+            {canManageSite && onOpenAdmin && (
+              <div className='flex items-center justify-between pt-2 border-t border-gray-100 dark:border-gray-800'>
+                <div>
+                  <div className='text-sm font-medium dark:text-gray-200'>
+                    全站设置与节日主题
+                  </div>
+                  <div className='text-xs text-gray-400'>
+                    在管理面板中统一配置节日特效、用户与内容源
+                  </div>
+                </div>
+                <button
+                  type='button'
+                  onClick={() => {
+                    onClose();
+                    onOpenAdmin();
+                  }}
+                  className='shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 transition-colors'
+                >
+                  <Shield className='w-3.5 h-3.5' />
+                  管理面板设置
+                </button>
+              </div>
+            )}
           </section>
         </div>
         <div className='p-4 border-t dark:border-gray-800 text-center text-xs text-gray-400'>
@@ -458,6 +486,7 @@ const MenuItem = ({
 
 export const UserMenu: React.FC = () => {
   const router = useRouter();
+  const { initialAuthInfo } = useSite();
   const [isOpen, setIsOpen] = useState(false);
 
   // Modals state
@@ -465,7 +494,9 @@ export const UserMenu: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showVersion, setShowVersion] = useState(false);
 
-  const [authInfo, setAuthInfo] = useState<AuthInfo | null>(null);
+  const [authInfo, setAuthInfo] = useState<AuthInfo | null>(
+    initialAuthInfo ?? null,
+  );
   const [storageType, setStorageType] = useState('localstorage');
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -477,8 +508,6 @@ export const UserMenu: React.FC = () => {
   useEffect(() => {
     setMounted(true);
     if (typeof window !== 'undefined') {
-      setAuthInfo(getAuthInfoFromBrowserCookie());
-
       setStorageType(
         (window as unknown as { RUNTIME_CONFIG?: { STORAGE_TYPE?: string } })
           .RUNTIME_CONFIG?.STORAGE_TYPE || 'localstorage',
@@ -488,6 +517,34 @@ export const UserMenu: React.FC = () => {
       .then(setUpdateStatus)
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const cookieAuth = getAuthInfoFromBrowserCookie();
+    if (!cookieAuth) {
+      setAuthInfo(initialAuthInfo ?? null);
+      return;
+    }
+    if (
+      !initialAuthInfo ||
+      (cookieAuth.username && cookieAuth.username !== initialAuthInfo.username)
+    ) {
+      setAuthInfo(cookieAuth);
+      return;
+    }
+    const isPrivilegedRole = (role?: string): role is 'owner' | 'admin' =>
+      role === 'owner' || role === 'admin';
+    const privilegedRole = isPrivilegedRole(initialAuthInfo.role)
+      ? initialAuthInfo.role
+      : isPrivilegedRole(cookieAuth.role)
+        ? cookieAuth.role
+        : initialAuthInfo.role;
+    setAuthInfo({
+      ...cookieAuth,
+      username: initialAuthInfo.username,
+      role: privilegedRole,
+    });
+  }, [isOpen, initialAuthInfo]);
 
   // Menu Accessibility Logic
   useEffect(() => {
@@ -655,6 +712,10 @@ export const UserMenu: React.FC = () => {
         <SettingsModal
           isOpen={showSettings}
           onClose={() => setShowSettings(false)}
+          canManageSite={
+            authInfo?.role === 'owner' || authInfo?.role === 'admin'
+          }
+          onOpenAdmin={() => router.push('/admin')}
         />
       )}
 

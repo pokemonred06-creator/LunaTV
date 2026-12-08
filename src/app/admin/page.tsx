@@ -41,6 +41,7 @@ import {
   type UiDecorationLevel,
 } from '@/lib/festivals';
 
+import { FestivalViewportChrome } from '@/components/festivals/FestivalViewportChrome';
 import { useLanguage } from '@/components/LanguageProvider';
 
 // --- Domain Types ---
@@ -255,6 +256,11 @@ export default function AdminPage() {
     handleRequest('saveBase', '/api/admin/site', 'POST', config.SiteConfig, {
       successMessage: 'Base configuration saved',
       refresh: true,
+      onSuccess: () => {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('seasonal-effects-updated'));
+        }
+      },
     });
   };
 
@@ -330,127 +336,130 @@ export default function AdminPage() {
   ];
 
   return (
-    <div className='container mx-auto p-3 sm:p-4 max-w-6xl min-h-screen pb-20'>
-      {/* Header */}
-      <div className='flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-3'>
-        <div>
-          <h1 className='text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white tracking-tight'>
-            {convert('系统设置')}
-          </h1>
-          <p className='text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1'>
-            {convert('管理您的站点配置、用户和内容源')}
-          </p>
-        </div>
-        <div className='flex items-center gap-2 self-end sm:self-auto'>
-          <Link
-            href='/'
-            className='flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800 transition-colors'
-          >
-            <Home className='w-4 h-4' />
-            <span className='hidden sm:inline'>{convert('返回首页')}</span>
-          </Link>
-          <button
-            onClick={handleLogout}
-            disabled={processingMap['logout']}
-            className='flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50'
-          >
-            {processingMap['logout'] ? (
-              <Loader2 className='w-4 h-4 animate-spin' />
-            ) : (
-              <LogOut className='w-4 h-4' />
-            )}
-            {convert('退出登录')}
-          </button>
-        </div>
-      </div>
-
-      {/* Tabs — horizontally scrollable on mobile */}
-      <div className='flex mb-6 border-b dark:border-gray-700 overflow-x-auto scrollbar-hide -mx-3 sm:mx-0 px-3 sm:px-0'>
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
+    <div className='relative min-h-screen'>
+      <FestivalViewportChrome />
+      <div className='container mx-auto p-3 sm:p-4 max-w-6xl min-h-screen pb-20'>
+        {/* Header */}
+        <div className='flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-3'>
+          <div>
+            <h1 className='text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white tracking-tight'>
+              {convert('系统设置')}
+            </h1>
+            <p className='text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1'>
+              {convert('管理您的站点配置、用户和内容源')}
+            </p>
+          </div>
+          <div className='flex items-center gap-2 self-end sm:self-auto'>
+            <Link
+              href='/'
+              className='flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800 transition-colors'
+            >
+              <Home className='w-4 h-4' />
+              <span className='hidden sm:inline'>{convert('返回首页')}</span>
+            </Link>
             <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`
+              onClick={handleLogout}
+              disabled={processingMap['logout']}
+              className='flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50'
+            >
+              {processingMap['logout'] ? (
+                <Loader2 className='w-4 h-4 animate-spin' />
+              ) : (
+                <LogOut className='w-4 h-4' />
+              )}
+              {convert('退出登录')}
+            </button>
+          </div>
+        </div>
+
+        {/* Tabs — horizontally scrollable on mobile */}
+        <div className='flex mb-6 border-b dark:border-gray-700 overflow-x-auto scrollbar-hide -mx-3 sm:mx-0 px-3 sm:px-0'>
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`
                 group flex items-center gap-1.5 px-4 sm:px-6 py-3 border-b-2 transition-all whitespace-nowrap text-xs sm:text-sm font-medium
                 ${
                   isActive
-                    ? 'border-blue-500 text-blue-600 dark:text-blue-400 dark:border-blue-400'
+                    ? 'border-brand-500 text-brand-600 dark:text-brand-400 dark:border-brand-400'
                     : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-200'
                 }
               `}
-            >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-500' : 'text-gray-400 group-hover:text-gray-600'}`}
-              />
-              {convert(tab.name)}
-            </button>
-          );
-        })}
-      </div>
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${isActive ? 'text-brand-500' : 'text-gray-400 group-hover:text-gray-600'}`}
+                />
+                {convert(tab.name)}
+              </button>
+            );
+          })}
+        </div>
 
-      {/* Content Area */}
-      <div className='bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 sm:p-6 md:p-8 transition-all'>
-        {activeTab === 'base' && (
-          <BaseConfigForm
-            config={config}
-            setConfig={setConfig}
-            onSave={saveBaseConfig}
-            processing={!!processingMap['saveBase']}
-            convert={convert}
-          />
-        )}
+        {/* Content Area */}
+        <div className='bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 sm:p-6 md:p-8 transition-all'>
+          {activeTab === 'base' && (
+            <BaseConfigForm
+              config={config}
+              setConfig={setConfig}
+              onSave={saveBaseConfig}
+              processing={!!processingMap['saveBase']}
+              convert={convert}
+            />
+          )}
 
-        {activeTab === 'users' && (
-          <UserManagement
-            users={config.UserConfig.Users || []}
-            role={role}
-            onAction={handleAction}
-            convert={convert}
-            processingMap={processingMap}
-          />
-        )}
+          {activeTab === 'users' && (
+            <UserManagement
+              users={config.UserConfig.Users || []}
+              role={role}
+              onAction={handleAction}
+              convert={convert}
+              processingMap={processingMap}
+            />
+          )}
 
-        {activeTab === 'sources' && (
-          <SourceManagement
-            sources={config.SourceConfig || []}
-            onAction={handleAction}
-            convert={convert}
-            processingMap={processingMap}
-          />
-        )}
+          {activeTab === 'sources' && (
+            <SourceManagement
+              sources={config.SourceConfig || []}
+              onAction={handleAction}
+              convert={convert}
+              processingMap={processingMap}
+            />
+          )}
 
-        {activeTab === 'live' && (
-          <LiveManagement
-            lives={config.LiveConfig || []}
-            onAction={handleAction}
-            onRefresh={refreshLiveChannels}
-            isRefreshing={!!processingMap['refreshLive']}
-            convert={convert}
-            processingMap={processingMap}
-          />
-        )}
+          {activeTab === 'live' && (
+            <LiveManagement
+              lives={config.LiveConfig || []}
+              onAction={handleAction}
+              onRefresh={refreshLiveChannels}
+              isRefreshing={!!processingMap['refreshLive']}
+              convert={convert}
+              processingMap={processingMap}
+            />
+          )}
 
-        {activeTab === 'category' && (
-          <CategoryManagement
-            categories={config.CustomCategories || []}
-            onAction={handleAction}
-            convert={convert}
-            processingMap={processingMap}
-          />
-        )}
+          {activeTab === 'category' && (
+            <CategoryManagement
+              categories={config.CustomCategories || []}
+              onAction={handleAction}
+              convert={convert}
+              processingMap={processingMap}
+            />
+          )}
 
-        {activeTab === 'subscribe' && (
-          <SubscribeManagement
-            configSubscription={config.ConfigSubscription}
-            setConfig={setConfig}
-            onSave={saveSubscribeConfig}
-            processing={!!processingMap['saveSubscribe']}
-            convert={convert}
-          />
-        )}
+          {activeTab === 'subscribe' && (
+            <SubscribeManagement
+              configSubscription={config.ConfigSubscription}
+              setConfig={setConfig}
+              onSave={saveSubscribeConfig}
+              processing={!!processingMap['saveSubscribe']}
+              convert={convert}
+            />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -699,7 +708,7 @@ const BaseConfigForm = ({
                 className={`flex-1 px-3 py-2 text-sm border first:rounded-l-md last:rounded-r-md 
                   ${
                     config.SiteConfig?.SeasonalEffects?.intensity === val
-                      ? 'bg-blue-50 border-blue-500 text-blue-600 dark:bg-blue-900/40 dark:text-blue-200'
+                      ? 'bg-brand-50 border-brand-500 text-brand-600 dark:bg-brand-900/40 dark:text-brand-200'
                       : 'bg-white border-gray-300 text-gray-700 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 hover:bg-gray-50'
                   } disabled:opacity-50`}
               >
@@ -800,7 +809,7 @@ const BaseConfigForm = ({
                     ${
                       (config.SiteConfig?.SeasonalEffects?.uiDecorationLevel ||
                         'standard') === val
-                        ? 'bg-blue-50 border-blue-500 text-blue-600 dark:bg-blue-900/40 dark:text-blue-200'
+                        ? 'bg-brand-50 border-brand-500 text-brand-600 dark:bg-brand-900/40 dark:text-brand-200'
                         : 'bg-white border-gray-300 text-gray-700 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 hover:bg-gray-50'
                     } disabled:opacity-50`}
                 >
@@ -1888,7 +1897,7 @@ const FormInput = ({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       disabled={disabled}
-      className='w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:disabled:bg-gray-800 dark:disabled:text-gray-500 transition-all'
+      className='w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-gray-100 dark:bg-gray-700 dark:border-gray-600 dark:text-white dark:disabled:bg-gray-800 dark:disabled:text-gray-500 transition-all'
     />
   </div>
 );
@@ -1904,7 +1913,7 @@ const Toggle = ({
 }) => (
   <label className='flex items-center gap-3 cursor-pointer group'>
     <div
-      className={`w-10 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out ${checked ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}
+      className={`w-10 h-6 rounded-full p-1 transition-colors duration-200 ease-in-out ${checked ? 'bg-brand-600' : 'bg-gray-300 dark:bg-gray-600'}`}
     >
       <div
         className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform duration-200 ease-in-out ${checked ? 'translate-x-4' : 'translate-x-0'}`}
@@ -1936,7 +1945,7 @@ const SaveButton = ({
   <button
     onClick={onClick}
     disabled={loading}
-    className='flex items-center gap-2 px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm hover:shadow-md'
+    className='flex items-center gap-2 px-6 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:bg-brand-600 dark:hover:bg-brand-700 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm hover:shadow-md'
   >
     {loading ? (
       <Loader2 className='w-4 h-4 animate-spin' />

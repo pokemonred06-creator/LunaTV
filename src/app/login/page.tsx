@@ -7,6 +7,8 @@ import { Suspense, useEffect, useState } from 'react';
 import { CURRENT_VERSION } from '@/lib/version';
 import { checkForUpdates, UpdateStatus } from '@/lib/version_check';
 
+import { FestivalLogoOrnament } from '@/components/festivals/FestivalLogoOrnament';
+import { FestivalViewportChrome } from '@/components/festivals/FestivalViewportChrome';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useSite } from '@/components/SiteProvider';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -120,6 +122,7 @@ function LoginPageClient() {
   return (
     // 'bg-gradient-to-b' is standard Tailwind (fixed from 'bg-linear-to-b')
     <div className='relative min-h-screen w-full flex flex-col items-center justify-center px-4 overflow-hidden bg-gray-50 dark:bg-zinc-950 transition-colors duration-300'>
+      <FestivalViewportChrome />
       {/* Top Right Controls */}
       <div className='absolute top-6 right-6 flex items-center gap-3 z-20'>
         <LanguageToggle />
@@ -129,8 +132,13 @@ function LoginPageClient() {
       {/* Main Card */}
       <div className='relative z-10 w-full max-w-md'>
         <div className='rounded-3xl bg-white/80 dark:bg-zinc-900/60 backdrop-blur-xl shadow-2xl p-8 sm:p-10 border border-white/20 dark:border-zinc-800/50'>
-          <h1 className='text-3xl font-extrabold text-center mb-8 bg-linear-to-r from-green-600 to-emerald-600 bg-clip-text text-transparent drop-shadow-sm tracking-tight'>
-            {siteName}
+          <h1 className='text-3xl font-extrabold text-center mb-8 tracking-tight'>
+            <span className='relative inline-block'>
+              <FestivalLogoOrnament size='md' />
+              <span className='bg-linear-to-r from-green-600 to-emerald-600 bg-clip-text text-transparent drop-shadow-sm'>
+                {siteName}
+              </span>
+            </span>
           </h1>
 
           <form onSubmit={handleSubmit} className='space-y-6'>

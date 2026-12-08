@@ -13,11 +13,7 @@ export const FestivalLogoOrnament: React.FC<FestivalLogoOrnamentProps> = ({
   size = 'md',
 }) => {
   const seasonal = useOptionalSeasonalEffects();
-  if (
-    !seasonal?.mounted ||
-    !seasonal.activeFestival ||
-    seasonal.isPlayerRoute
-  ) {
+  if (!seasonal?.mounted || !seasonal.activeFestival) {
     return null;
   }
 

@@ -30,7 +30,6 @@ export const FestivalWelcomeDecor: React.FC = () => {
   if (
     !seasonal?.mounted ||
     !seasonal.activeFestival ||
-    seasonal.isPlayerRoute ||
     seasonal.decorationLevel === 'subtle'
   ) {
     return null;

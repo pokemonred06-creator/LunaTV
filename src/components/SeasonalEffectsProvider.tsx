@@ -16,6 +16,7 @@ import {
   type FestivalDefinition,
   type FestivalMode,
   type FestivalScope,
+  isFestivalId,
   resolveActiveFestival,
   type UiDecorationLevel,
 } from '@/lib/festivals';
@@ -28,6 +29,7 @@ const SeasonalEffects = dynamic(
 );
 
 const USER_FESTIVAL_OPT_OUT_KEY = 'luna_festival_decor_disabled';
+const USER_FESTIVAL_PREVIEW_KEY = 'luna_festival_preview';
 
 export interface SeasonalEffectsInitialConfig {
   enabled?: boolean;
@@ -119,13 +121,65 @@ export const SeasonalEffectsProvider: React.FC<{
     const syncQuery = () => {
       const params = new URLSearchParams(window.location.search);
       const val = params.get('festival');
-      setPreviewOverride(val);
+      if (val === 'auto' || val === 'clear') {
+        try {
+          sessionStorage.removeItem(USER_FESTIVAL_PREVIEW_KEY);
+        } catch {
+          // Ignore storage failures
+        }
+        setPreviewOverride(null);
+      } else if (val === 'off') {
+        try {
+          sessionStorage.removeItem(USER_FESTIVAL_PREVIEW_KEY);
+        } catch {
+          // Ignore storage failures
+        }
+        setPreviewOverride('off');
+      } else if (val && isFestivalId(val)) {
+        try {
+          sessionStorage.setItem(USER_FESTIVAL_PREVIEW_KEY, val);
+        } catch {
+          // Ignore storage failures
+        }
+        setPreviewOverride(val);
+      } else {
+        let saved: string | null = null;
+        try {
+          saved = sessionStorage.getItem(USER_FESTIVAL_PREVIEW_KEY);
+        } catch {
+          // Ignore storage failures
+        }
+        setPreviewOverride(saved && isFestivalId(saved) ? saved : null);
+      }
     };
 
     syncQuery();
     window.addEventListener('popstate', syncQuery);
     return () => window.removeEventListener('popstate', syncQuery);
   }, [pathname]);
+
+  const fetchConfig = useCallback(async () => {
+    try {
+      const response = await fetch('/api/seasonal-effects', {
+        cache: 'no-store',
+      });
+      if (response.ok) {
+        const config = await response.json();
+        setEnabled(config.enabled ?? false);
+        setSeason(config.season ?? 'auto');
+        setIntensity(config.intensity ?? 'normal');
+        setFestivalsEnabled(config.festivalsEnabled ?? true);
+        setFestivalMode(config.festivalMode ?? 'auto');
+        setFestivalScope(config.festivalScope ?? 'all');
+        setDecorationLevel(config.uiDecorationLevel ?? 'standard');
+      }
+    } catch (error) {
+      console.warn('Failed to fetch seasonal effects config:', error);
+    } finally {
+      setLoading(false);
+      setMounted(true);
+    }
+  }, []);
 
   // Sync from server-provided initial config or fall back to endpoint when omitted.
   useEffect(() => {
@@ -139,32 +193,21 @@ export const SeasonalEffectsProvider: React.FC<{
       setDecorationLevel(initialConfig.uiDecorationLevel ?? 'standard');
       setLoading(false);
       setMounted(true);
-      return;
+    } else {
+      fetchConfig();
     }
 
-    const fetchConfig = async () => {
-      try {
-        const response = await fetch('/api/seasonal-effects');
-        if (response.ok) {
-          const config = await response.json();
-          setEnabled(config.enabled ?? false);
-          setSeason(config.season ?? 'auto');
-          setIntensity(config.intensity ?? 'normal');
-          setFestivalsEnabled(config.festivalsEnabled ?? true);
-          setFestivalMode(config.festivalMode ?? 'auto');
-          setFestivalScope(config.festivalScope ?? 'all');
-          setDecorationLevel(config.uiDecorationLevel ?? 'standard');
-        }
-      } catch (error) {
-        console.warn('Failed to fetch seasonal effects config:', error);
-      } finally {
-        setLoading(false);
-        setMounted(true);
-      }
+    if (typeof window === 'undefined') return;
+    const handleConfigUpdate = () => {
+      void fetchConfig();
     };
-
-    fetchConfig();
-  }, [initialConfig]);
+    window.addEventListener('seasonal-effects-updated', handleConfigUpdate);
+    return () =>
+      window.removeEventListener(
+        'seasonal-effects-updated',
+        handleConfigUpdate,
+      );
+  }, [initialConfig, fetchConfig]);
 
   const setUserFestivalOptOut = useCallback((disabled: boolean) => {
     setUserFestivalOptOutState(disabled);
@@ -206,18 +249,13 @@ export const SeasonalEffectsProvider: React.FC<{
   useEffect(() => {
     if (typeof document === 'undefined' || !mounted) return;
     const root = document.documentElement;
-    if (activeFestival && !isPlayerRoute) {
+    if (activeFestival) {
       root.dataset.festival = activeFestival.id;
-      delete root.dataset.festivalSuppressed;
     } else {
       delete root.dataset.festival;
-      if (isPlayerRoute) {
-        root.dataset.festivalSuppressed = 'true';
-      } else {
-        delete root.dataset.festivalSuppressed;
-      }
     }
-  }, [activeFestival, isPlayerRoute, mounted]);
+    delete root.dataset.festivalSuppressed;
+  }, [activeFestival, mounted]);
 
   const getCurrentSeasonName = useCallback(() => {
     if (season === 'auto') {
@@ -231,9 +269,7 @@ export const SeasonalEffectsProvider: React.FC<{
   }, [season]);
 
   const shouldMountEffectsCanvas =
-    mounted &&
-    !isPlayerRoute &&
-    ((enabled && season !== 'off') || activeFestival !== null);
+    mounted && ((enabled && season !== 'off') || activeFestival !== null);
 
   return (
     <SeasonalEffectsContext.Provider
@@ -245,7 +281,7 @@ export const SeasonalEffectsProvider: React.FC<{
         festivalMode,
         festivalScope,
         decorationLevel,
-        activeFestival: isPlayerRoute ? null : activeFestival,
+        activeFestival,
         userFestivalOptOut,
         setUserFestivalOptOut,
         isPlayerRoute,
