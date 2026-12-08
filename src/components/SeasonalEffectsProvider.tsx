@@ -245,17 +245,19 @@ export const SeasonalEffectsProvider: React.FC<{
     festivalScope,
   ]);
 
-  // Synchronize CSS custom-property theme attribute on <html>
+  // Synchronize CSS custom-property theme and decoration-level attributes on <html>
   useEffect(() => {
     if (typeof document === 'undefined' || !mounted) return;
     const root = document.documentElement;
     if (activeFestival) {
       root.dataset.festival = activeFestival.id;
+      root.dataset.decorationLevel = decorationLevel;
     } else {
       delete root.dataset.festival;
+      delete root.dataset.decorationLevel;
     }
     delete root.dataset.festivalSuppressed;
-  }, [activeFestival, mounted]);
+  }, [activeFestival, decorationLevel, mounted]);
 
   const getCurrentSeasonName = useCallback(() => {
     if (season === 'auto') {
@@ -300,6 +302,7 @@ export const SeasonalEffectsProvider: React.FC<{
           enabled={true}
           activeFestival={activeFestival}
           decorationLevel={decorationLevel}
+          isPlayerRoute={isPlayerRoute}
           backgroundImageUrl={backgroundImage || undefined}
         />
       )}

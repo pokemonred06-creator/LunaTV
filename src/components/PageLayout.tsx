@@ -59,7 +59,7 @@ const PageLayout = ({ children, activePath = '/' }: PageLayoutProps) => {
 
         {/* --- Content Area --- */}
         <div className='relative flex flex-1 flex-col min-w-0'>
-          <FestivalViewportChrome />
+          <FestivalViewportChrome belowMobileHeader />
           {/* Desktop Controls (Absolute Top-Right) */}
           {isDesktopMode && (
             <>

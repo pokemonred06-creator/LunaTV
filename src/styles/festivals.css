@@ -1,12 +1,13 @@
-/* Festival UI Theme Tokens & Keyframes */
+/* Festival UI Theme Tokens, Atmospheric Backdrops & Keyframes */
 
 html[data-festival]:not([data-festival-suppressed='true']) {
   --festival-glow: rgba(139, 92, 246, 0.35);
   --festival-border: rgba(139, 92, 246, 0.35);
   --festival-soft: rgba(139, 92, 246, 0.12);
+  --festival-surface: rgba(139, 92, 246, 0.05);
 }
 
-/* 1. Christmas (Vibrant Festive Ruby + Golden Highlights; pine lives in botanical sprites) */
+/* 1. Christmas (Vibrant Festive Ruby + Alpine Frost + Hearth Gold) */
 html[data-festival='christmas']:not([data-festival-suppressed='true']) {
   --color-brand-50: #fef2f2;
   --color-brand-100: #fee2e2;
@@ -28,18 +29,20 @@ html[data-festival='christmas']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #fbbf24;
   --color-emerald-500: #e11d48;
   --color-emerald-600: #b45309;
-  --festival-glow: rgba(225, 29, 72, 0.34);
-  --festival-border: rgba(217, 119, 6, 0.38);
-  --festival-soft: rgba(220, 38, 38, 0.1);
+  --festival-glow: rgba(225, 29, 72, 0.36);
+  --festival-border: rgba(217, 119, 6, 0.42);
+  --festival-soft: rgba(220, 38, 38, 0.12);
+  --festival-surface: rgba(225, 29, 72, 0.055);
 }
 
 html.dark[data-festival='christmas']:not([data-festival-suppressed='true']) {
   --color-brand-200: #fecaca;
   --color-brand-950: #450a0a;
   --color-emerald-500: #e11d48;
-  --festival-glow: rgba(251, 191, 36, 0.36);
-  --festival-border: rgba(251, 191, 36, 0.42);
-  --festival-soft: rgba(220, 38, 38, 0.15);
+  --festival-glow: rgba(251, 191, 36, 0.4);
+  --festival-border: rgba(251, 191, 36, 0.46);
+  --festival-soft: rgba(220, 38, 38, 0.16);
+  --festival-surface: rgba(16, 185, 129, 0.075);
 }
 
 /* 2. Spring Festival / CNY (Imperial Vermilion + Lacquer Gold) */
@@ -64,15 +67,17 @@ html[data-festival='spring-festival']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #fbbf24;
   --color-emerald-500: #d97706;
   --color-emerald-600: #b45309;
-  --festival-glow: rgba(245, 158, 11, 0.42);
-  --festival-border: rgba(245, 158, 11, 0.44);
-  --festival-soft: rgba(220, 38, 38, 0.14);
+  --festival-glow: rgba(245, 158, 11, 0.44);
+  --festival-border: rgba(245, 158, 11, 0.48);
+  --festival-soft: rgba(220, 38, 38, 0.15);
+  --festival-surface: rgba(220, 38, 38, 0.065);
 }
 
 html.dark[data-festival='spring-festival']:not(
     [data-festival-suppressed='true']
   ) {
   --color-emerald-500: #f59e0b;
+  --festival-surface: rgba(220, 38, 38, 0.095);
 }
 
 /* 3. Lantern Festival (Lantern Tangerine + Honey Amber) */
@@ -97,9 +102,16 @@ html[data-festival='lantern-festival']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #fbbf24;
   --color-emerald-500: #f59e0b;
   --color-emerald-600: #d97706;
-  --festival-glow: rgba(249, 115, 22, 0.4);
-  --festival-border: rgba(251, 191, 36, 0.42);
+  --festival-glow: rgba(249, 115, 22, 0.42);
+  --festival-border: rgba(251, 191, 36, 0.45);
   --festival-soft: rgba(249, 115, 22, 0.14);
+  --festival-surface: rgba(249, 115, 22, 0.06);
+}
+
+html.dark[data-festival='lantern-festival']:not(
+    [data-festival-suppressed='true']
+  ) {
+  --festival-surface: rgba(249, 115, 22, 0.085);
 }
 
 /* 4. Mid-Autumn Festival (Moonlight Gold + Deep Indigo) */
@@ -124,15 +136,17 @@ html[data-festival='mid-autumn']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #818cf8;
   --color-emerald-500: #4f46e5;
   --color-emerald-600: #4338ca;
-  --festival-glow: rgba(234, 179, 8, 0.34);
-  --festival-border: rgba(250, 204, 21, 0.38);
-  --festival-soft: rgba(234, 179, 8, 0.13);
+  --festival-glow: rgba(234, 179, 8, 0.36);
+  --festival-border: rgba(250, 204, 21, 0.42);
+  --festival-soft: rgba(234, 179, 8, 0.14);
+  --festival-surface: rgba(79, 70, 229, 0.055);
 }
 
 html.dark[data-festival='mid-autumn']:not([data-festival-suppressed='true']) {
   --color-brand-500: #eab308;
   --color-green-500: #eab308;
   --color-emerald-500: #6366f1;
+  --festival-surface: rgba(79, 70, 229, 0.09);
 }
 
 /* 5. Dragon Boat Festival (Bamboo Emerald + Jade Teal) */
@@ -157,15 +171,17 @@ html[data-festival='dragon-boat']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #2dd4bf;
   --color-emerald-500: #0d9488;
   --color-emerald-600: #0f766e;
-  --festival-glow: rgba(16, 185, 129, 0.35);
-  --festival-border: rgba(20, 184, 166, 0.38);
-  --festival-soft: rgba(16, 185, 129, 0.13);
+  --festival-glow: rgba(16, 185, 129, 0.36);
+  --festival-border: rgba(20, 184, 166, 0.42);
+  --festival-soft: rgba(16, 185, 129, 0.14);
+  --festival-surface: rgba(16, 185, 129, 0.055);
 }
 
 html.dark[data-festival='dragon-boat']:not([data-festival-suppressed='true']) {
   --color-brand-500: #10b981;
   --color-green-500: #10b981;
   --color-emerald-500: #14b8a6;
+  --festival-surface: rgba(16, 185, 129, 0.085);
 }
 
 /* 6. Qixi Festival (Celestial Indigo + Rose Nebula) */
@@ -190,9 +206,14 @@ html[data-festival='qixi']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #f472b6;
   --color-emerald-500: #db2777;
   --color-emerald-600: #be185d;
-  --festival-glow: rgba(244, 114, 182, 0.36);
-  --festival-border: rgba(244, 114, 182, 0.4);
+  --festival-glow: rgba(244, 114, 182, 0.38);
+  --festival-border: rgba(244, 114, 182, 0.44);
   --festival-soft: rgba(129, 140, 248, 0.14);
+  --festival-surface: rgba(99, 102, 241, 0.06);
+}
+
+html.dark[data-festival='qixi']:not([data-festival-suppressed='true']) {
+  --festival-surface: rgba(129, 140, 248, 0.09);
 }
 
 /* 7. Halloween (Pumpkin Ember + Spectral Violet) */
@@ -217,15 +238,17 @@ html[data-festival='halloween']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #a855f7;
   --color-emerald-500: #7c3aed;
   --color-emerald-600: #6d28d9;
-  --festival-glow: rgba(249, 115, 22, 0.38);
-  --festival-border: rgba(249, 115, 22, 0.42);
+  --festival-glow: rgba(249, 115, 22, 0.4);
+  --festival-border: rgba(249, 115, 22, 0.44);
   --festival-soft: rgba(249, 115, 22, 0.14);
+  --festival-surface: rgba(124, 58, 237, 0.06);
 }
 
 html.dark[data-festival='halloween']:not([data-festival-suppressed='true']) {
   --color-brand-500: #f97316;
   --color-green-500: #f97316;
   --color-emerald-500: #9333ea;
+  --festival-surface: rgba(124, 58, 237, 0.095);
 }
 
 /* 8. Valentine's Day (Velvet Rose + Blush Pink) */
@@ -250,15 +273,17 @@ html[data-festival='valentines']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #f472b6;
   --color-emerald-500: #db2777;
   --color-emerald-600: #be185d;
-  --festival-glow: rgba(244, 63, 94, 0.36);
-  --festival-border: rgba(251, 113, 133, 0.42);
+  --festival-glow: rgba(244, 63, 94, 0.38);
+  --festival-border: rgba(251, 113, 133, 0.44);
   --festival-soft: rgba(244, 63, 94, 0.14);
+  --festival-surface: rgba(244, 63, 94, 0.055);
 }
 
 html.dark[data-festival='valentines']:not([data-festival-suppressed='true']) {
   --color-brand-500: #f43f5e;
   --color-green-500: #f43f5e;
   --color-emerald-500: #ec4899;
+  --festival-surface: rgba(244, 63, 94, 0.085);
 }
 
 /* 9. New Year's Day (Champagne Gold + Ice Sapphire) */
@@ -283,25 +308,468 @@ html[data-festival='new-year']:not([data-festival-suppressed='true']) {
   --color-emerald-400: #38bdf8;
   --color-emerald-500: #0284c7;
   --color-emerald-600: #0369a1;
-  --festival-glow: rgba(245, 158, 11, 0.38);
-  --festival-border: rgba(250, 204, 21, 0.42);
+  --festival-glow: rgba(245, 158, 11, 0.4);
+  --festival-border: rgba(250, 204, 21, 0.46);
   --festival-soft: rgba(245, 158, 11, 0.14);
+  --festival-surface: rgba(245, 158, 11, 0.06);
 }
 
 html.dark[data-festival='new-year']:not([data-festival-suppressed='true']) {
   --color-brand-500: #f59e0b;
   --color-green-500: #f59e0b;
   --color-emerald-500: #38bdf8;
+  --festival-surface: rgba(56, 189, 248, 0.08);
 }
 
-/* Page-wide festival ambient wash and selector capsule accent */
-html[data-festival]:not([data-festival-suppressed='true']) body {
-  background-image: radial-gradient(
-    ellipse 85% 320px at 50% -90px,
-    var(--festival-soft),
-    transparent 72%
+/* --- Non-Standardized Multi-Layered Atmospheric Backdrops (Light + Dark) --- */
+
+/* Christmas */
+html[data-festival='christmas']:not([data-festival-suppressed='true']) body {
+  background:
+    radial-gradient(
+      ellipse 46% 36% at 8% -4%,
+      rgba(186, 230, 253, 0.42),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 44% 34% at 92% -4%,
+      rgba(220, 38, 38, 0.11),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 64% 38% at 50% 8%,
+      rgba(251, 191, 36, 0.09),
+      transparent 74%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='christmas']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 50% 42% at 10% 0%,
+      rgba(16, 185, 129, 0.16),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 48% 36% at 92% 4%,
+      rgba(220, 38, 38, 0.16),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 68% 36% at 50% -6%,
+      rgba(251, 191, 36, 0.11),
+      transparent 74%
+    ),
+    radial-gradient(circle at top, #0f1c2e 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Spring Festival */
+html[data-festival='spring-festival']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 52% 40% at 10% -6%,
+      rgba(220, 38, 38, 0.14),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 52% 40% at 90% -6%,
+      rgba(245, 158, 11, 0.15),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 70% 26% at 50% 104%,
+      rgba(220, 38, 38, 0.08),
+      transparent 70%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='spring-festival']:not(
+    [data-festival-suppressed='true']
+  )
+  body {
+  background:
+    radial-gradient(
+      ellipse 56% 44% at 8% -4%,
+      rgba(185, 28, 28, 0.28),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 54% 42% at 92% -4%,
+      rgba(245, 158, 11, 0.2),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 74% 34% at 50% 106%,
+      rgba(153, 27, 27, 0.18),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #180c12 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Lantern Festival */
+html[data-festival='lantern-festival']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 78% 36% at 50% -6%,
+      rgba(49, 46, 129, 0.11),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 84% 40% at 50% 106%,
+      rgba(249, 115, 22, 0.16),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 55% 28% at 72% 18%,
+      rgba(251, 191, 36, 0.09),
+      transparent 68%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='lantern-festival']:not(
+    [data-festival-suppressed='true']
+  )
+  body {
+  background:
+    radial-gradient(
+      ellipse 82% 40% at 50% -6%,
+      rgba(49, 46, 129, 0.28),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 88% 42% at 50% 106%,
+      rgba(249, 115, 22, 0.2),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 46% 30% at 22% 84%,
+      rgba(251, 191, 36, 0.12),
+      transparent 70%
+    ),
+    radial-gradient(circle at top, #10162d 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Mid-Autumn */
+html[data-festival='mid-autumn']:not([data-festival-suppressed='true']) body {
+  background:
+    radial-gradient(
+      ellipse 56% 52% at 88% -8%,
+      rgba(251, 191, 36, 0.18),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 68% 46% at 74% 12%,
+      rgba(99, 102, 241, 0.1),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 50% 34% at 14% 92%,
+      rgba(79, 70, 229, 0.08),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='mid-autumn']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 58% 54% at 88% -8%,
+      rgba(250, 204, 21, 0.19),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 74% 52% at 68% 18%,
+      rgba(79, 70, 229, 0.22),
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 55% 36% at 15% 96%,
+      rgba(30, 27, 75, 0.26),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #0e1729 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Dragon Boat */
+html[data-festival='dragon-boat']:not([data-festival-suppressed='true']) body {
+  background:
+    radial-gradient(
+      ellipse 44% 72% at -4% 48%,
+      rgba(16, 185, 129, 0.14),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 74% 30% at 52% 106%,
+      rgba(20, 184, 166, 0.14),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 46% 32% at 82% 8%,
+      rgba(110, 231, 183, 0.11),
+      transparent 70%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='dragon-boat']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 46% 74% at -4% 48%,
+      rgba(5, 150, 105, 0.21),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 78% 34% at 54% 106%,
+      rgba(13, 148, 136, 0.2),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 46% 32% at 85% 6%,
+      rgba(16, 185, 129, 0.12),
+      transparent 70%
+    ),
+    radial-gradient(circle at top, #091d1c 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Qixi */
+html[data-festival='qixi']:not([data-festival-suppressed='true']) body {
+  background:
+    linear-gradient(
+      128deg,
+      rgba(129, 140, 248, 0.08) 0%,
+      rgba(244, 114, 182, 0.09) 50%,
+      rgba(168, 85, 247, 0.07) 100%
+    ),
+    radial-gradient(
+      ellipse 52% 40% at 82% 8%,
+      rgba(244, 114, 182, 0.13),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 54% 42% at 16% 88%,
+      rgba(99, 102, 241, 0.12),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='qixi']:not([data-festival-suppressed='true']) body {
+  background:
+    linear-gradient(
+      128deg,
+      rgba(67, 56, 202, 0.16) 0%,
+      rgba(219, 39, 119, 0.11) 52%,
+      rgba(124, 58, 237, 0.16) 100%
+    ),
+    radial-gradient(
+      ellipse 54% 42% at 84% 6%,
+      rgba(244, 114, 182, 0.18),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 56% 44% at 14% 92%,
+      rgba(99, 102, 241, 0.22),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #12152e 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Halloween */
+html[data-festival='halloween']:not([data-festival-suppressed='true']) body {
+  background:
+    radial-gradient(
+      ellipse 46% 36% at 88% 2%,
+      rgba(249, 115, 22, 0.15),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 68% 36% at 22% 104%,
+      rgba(124, 58, 237, 0.14),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 54% 30% at 80% 104%,
+      rgba(147, 51, 234, 0.11),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='halloween']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 48% 38% at 90% 2%,
+      rgba(249, 115, 22, 0.2),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 70% 38% at 20% 104%,
+      rgba(124, 58, 237, 0.24),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 58% 32% at 82% 106%,
+      rgba(88, 28, 135, 0.22),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #131122 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* Valentine's Day */
+html[data-festival='valentines']:not([data-festival-suppressed='true']) body {
+  background:
+    radial-gradient(
+      ellipse 50% 42% at 12% 10%,
+      rgba(251, 113, 133, 0.16),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 52% 44% at 88% 92%,
+      rgba(244, 114, 182, 0.15),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 46% 30% at 50% -4%,
+      rgba(225, 29, 72, 0.08),
+      transparent 70%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='valentines']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 52% 44% at 12% 10%,
+      rgba(225, 29, 72, 0.2),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 54% 46% at 88% 92%,
+      rgba(219, 39, 119, 0.18),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 52% 32% at 50% -4%,
+      rgba(136, 19, 55, 0.2),
+      transparent 70%
+    ),
+    radial-gradient(circle at top, #190e1c 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* New Year's Day */
+html[data-festival='new-year']:not([data-festival-suppressed='true']) body {
+  background:
+    radial-gradient(
+      ellipse 54% 42% at 12% 104%,
+      rgba(245, 158, 11, 0.15),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 54% 42% at 88% 104%,
+      rgba(56, 189, 248, 0.14),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 68% 34% at 50% -4%,
+      rgba(250, 204, 21, 0.11),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-attachment: fixed;
+}
+
+html.dark[data-festival='new-year']:not([data-festival-suppressed='true'])
+  body {
+  background:
+    radial-gradient(
+      ellipse 56% 44% at 10% 104%,
+      rgba(245, 158, 11, 0.19),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 56% 44% at 90% 104%,
+      rgba(14, 165, 233, 0.18),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 70% 34% at 50% -4%,
+      rgba(250, 204, 21, 0.13),
+      transparent 72%
+    ),
+    radial-gradient(circle at top, #0f172a 0%, #080c14 100%);
+  background-attachment: fixed;
+}
+
+/* --- Shared Festival Surface Accents (Sidebar, Mobile Bars, Hero/Welcome Shells, Cards, Scrollbars) --- */
+html[data-festival]:not([data-festival-suppressed='true']) aside[data-sidebar] {
+  border-right-color: var(--festival-border);
+  background-image: linear-gradient(
+    180deg,
+    var(--festival-surface) 0%,
+    transparent 34%,
+    var(--festival-surface) 100%
   );
-  background-repeat: no-repeat;
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  header[data-mobile-header='true'] {
+  border-bottom-color: var(--festival-border);
+  box-shadow: 0 4px 20px -6px var(--festival-glow);
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  nav[data-mobile-bottom-nav='true'] {
+  border-top-color: var(--festival-border);
+  box-shadow: 0 -4px 22px -6px var(--festival-glow);
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  .festival-welcome-shell {
+  border-color: var(--festival-border);
+  box-shadow:
+    0 20px 44px -18px var(--festival-glow),
+    0 0 0 1px var(--festival-border);
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  .festival-hero-shell {
+  border-radius: 1rem;
+  box-shadow:
+    0 20px 46px -20px var(--festival-glow),
+    0 0 0 1px var(--festival-border);
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  .festival-badge-pill {
+  background-color: var(--festival-soft);
+  border: 1px solid var(--festival-border);
+  box-shadow: 0 2px 10px -2px var(--festival-glow);
 }
 
 html[data-festival]:not([data-festival-suppressed='true'])
@@ -311,10 +779,42 @@ html[data-festival]:not([data-festival-suppressed='true'])
     0 4px 12px -2px var(--festival-glow);
 }
 
-/* Subtle festival glow on card hover */
 html[data-festival]:not([data-festival-suppressed='true'])
   .video-card-hover:hover {
-  box-shadow: 0 10px 26px -6px var(--festival-glow);
+  box-shadow:
+    0 0 0 1px var(--festival-border),
+    0 12px 28px -6px var(--festival-glow);
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  ::-webkit-scrollbar-thumb {
+  background: var(--festival-border);
+}
+
+html[data-festival]:not([data-festival-suppressed='true'])
+  ::-webkit-scrollbar-thumb:hover {
+  background: var(--festival-glow);
+}
+
+/* Festive intensity amplification */
+html[data-festival][data-decoration-level='festive']:not(
+    [data-festival-suppressed='true']
+  )
+  .festival-welcome-shell,
+html[data-festival][data-decoration-level='festive']:not(
+    [data-festival-suppressed='true']
+  )
+  .festival-hero-shell {
+  box-shadow:
+    0 24px 56px -14px var(--festival-glow),
+    0 0 0 1.5px var(--festival-border);
+}
+
+html[data-festival][data-decoration-level='festive']:not(
+    [data-festival-suppressed='true']
+  )
+  aside[data-sidebar] {
+  box-shadow: 4px 0 32px -12px var(--festival-glow);
 }
 
 /* Christmas snow-frost accent rim on active Sidebar item */
@@ -330,6 +830,7 @@ html.dark[data-festival='christmas']:not([data-festival-suppressed='true'])
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
+/* --- Keyframes --- */
 @keyframes festival-sway-l {
   0%,
   100% {
@@ -370,6 +871,54 @@ html.dark[data-festival='christmas']:not([data-festival-suppressed='true'])
   }
 }
 
+@keyframes festival-shimmer-sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0.15;
+  }
+}
+
+@keyframes festival-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes festival-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(3px) rotate(1.5deg);
+  }
+}
+
+@keyframes festival-beam-sway {
+  0%,
+  100% {
+    transform: skewX(-4deg) scaleY(0.96);
+    opacity: 0.52;
+  }
+  50% {
+    transform: skewX(4deg) scaleY(1.04);
+    opacity: 0.88;
+  }
+}
+
 .festival-sway-l {
   transform-origin: 50% 0%;
   animation: festival-sway-l 4.4s ease-in-out infinite;
@@ -392,12 +941,34 @@ html.dark[data-festival='christmas']:not([data-festival-suppressed='true'])
   animation: festival-float 5.4s ease-in-out infinite;
 }
 
+.festival-shimmer-sweep {
+  animation: festival-shimmer-sweep 4.6s ease-in-out infinite;
+}
+
+.festival-breathe {
+  animation: festival-breathe 4.2s ease-in-out infinite;
+}
+
+.festival-bob {
+  transform-origin: 50% 0%;
+  animation: festival-bob 3.8s ease-in-out infinite;
+}
+
+.festival-beam-sway {
+  transform-origin: 50% 100%;
+  animation: festival-beam-sway 6.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .festival-sway-l,
   .festival-sway-r,
   .festival-twinkle-a,
   .festival-twinkle-b,
-  .festival-float {
+  .festival-float,
+  .festival-shimmer-sweep,
+  .festival-breathe,
+  .festival-bob,
+  .festival-beam-sway {
     animation: none;
   }
 }

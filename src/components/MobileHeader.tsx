@@ -21,6 +21,7 @@ const MobileHeader = ({
   const { siteName } = useSite();
   return (
     <header
+      data-mobile-header='true'
       className={`${forced ? 'block' : 'md:hidden'} fixed top-0 left-0 right-0 z-999 w-full bg-white/60 dark:bg-slate-950/65 backdrop-blur-2xl border-b border-slate-200/40 dark:border-slate-800/40 shadow-xs`}
       style={{
         paddingTop: 'env(safe-area-inset-top, 0px)',

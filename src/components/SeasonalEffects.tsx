@@ -49,6 +49,7 @@ interface SeasonalEffectsProps {
   enabled?: boolean;
   activeFestival?: FestivalDefinition | null;
   decorationLevel?: UiDecorationLevel;
+  isPlayerRoute?: boolean;
   backgroundImageUrl?: string;
 }
 
@@ -91,6 +92,7 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
   enabled = true,
   activeFestival = null,
   decorationLevel = 'standard',
+  isPlayerRoute = false,
   backgroundImageUrl,
 }) => {
   const [mounted, setMounted] = useState(false);
@@ -512,16 +514,37 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
   if (!enabled || !mounted || prefersReduced || isFullscreen) return null;
   if (resolvedSeason === 'off' && !showFestivalCanvas) return null;
 
-  // Seasonal atmosphere tint colours — very subtle overlays that deepen immersion.
+  // Seasonal & festival atmosphere tint colours — subtle veils that deepen immersion.
   const ATMOSPHERE: Record<string, string> = {
     spring: 'rgba(255, 182, 193, 0.035)', // soft rose
     summer: 'rgba(15, 40, 100, 0.045)', // stormy midnight blue
     autumn: 'rgba(180, 83,   9, 0.040)', // warm amber
     winter: 'rgba(186, 220, 255, 0.040)', // cool ice blue
   };
-  const atmosphereColor = showFestivalCanvas
-    ? 'transparent'
-    : (ATMOSPHERE[resolvedSeason] ?? 'transparent');
+  const FESTIVAL_ATMOSPHERE: Record<string, [number, number, number, number]> =
+    {
+      christmas: [186, 230, 253, 0.035],
+      'spring-festival': [185, 28, 28, 0.04],
+      'lantern-festival': [234, 88, 12, 0.035],
+      'mid-autumn': [30, 27, 75, 0.04],
+      'dragon-boat': [16, 185, 129, 0.03],
+      qixi: [99, 102, 241, 0.038],
+      halloween: [88, 28, 135, 0.042],
+      valentines: [225, 29, 72, 0.032],
+      'new-year': [245, 158, 11, 0.03],
+    };
+
+  let atmosphereColor = ATMOSPHERE[resolvedSeason] ?? 'transparent';
+  if (showFestivalCanvas && activeFestival) {
+    const rgba = FESTIVAL_ATMOSPHERE[activeFestival.id];
+    if (rgba) {
+      const levelScale = decorationLevel === 'festive' ? 1.35 : 1.0;
+      const routeScale = isPlayerRoute ? 0.45 : 1.0;
+      atmosphereColor = `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${(rgba[3] * levelScale * routeScale).toFixed(4)})`;
+    } else {
+      atmosphereColor = 'transparent';
+    }
+  }
 
   return createPortal(
     <div
@@ -555,7 +578,9 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
           <FestivalAmbientCanvas
             festivalId={activeFestival.id}
             intensity={intensity}
+            decorationLevel={decorationLevel}
             isMobile={isMobile}
+            isPlayerRoute={isPlayerRoute}
           />
         </>
       ) : (

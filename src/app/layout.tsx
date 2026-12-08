@@ -151,6 +151,9 @@ export default async function RootLayout({
     <html
       lang='zh-CN'
       data-festival={initialFestival?.id}
+      data-decoration-level={
+        initialFestival ? seasonalEffects.uiDecorationLevel : undefined
+      }
       suppressHydrationWarning
     >
       <head>
