@@ -1,0 +1,79 @@
+{
+  "at": "2026-12-08T08:32:29.793604+00:00",
+  "status": "deployed",
+  "tag": "lunatv:site-improvements-20261208",
+  "image": "sha256:fb3114b8bd0e962d25688810acd1eabacba43f02be3937a503e46f9ae7bf98ff",
+  "previousImage": "sha256:92cf3ea2420d7e7f4a2c31a8c1730edfbddf222520566ebef7b385246a8b1cbed",
+  "rollbackTag": "lunatv:rollback-before-site-improvements-20261208",
+  "composeSha256": "9517f3c3b515232c9713f9b135833282767a0d8868153dc4e47c7e69352a45d1",
+  "core": "912f7e8ac650281a8c1730dceea21409e0c90199",
+  "source": "f774edde5f9ac62aadade5afa76efba4ce542650",
+  "successiveHealthChecks": 3,
+  "restarts": 0,
+  "live": {
+    "loopback": [86, 71],
+    "publicHttps": [86, 71],
+    "partialMP4": 4,
+    "retiredConversion": 4,
+    "assets": {
+      "chunks/6947.6888f3e492cdb682.js": "5abd2c09a8d9d5064d7e237b245d551f35ce1a822ab01db0bca97f316e74afd4",
+      "chunks/app/play/page-15e7e80e8fcb472c.js": "8ede9cf3eac18571a41e9707edc1fe52aca6baf2d5e88b16e72d4b5e9d05acd6"
+    }
+  },
+  "publicChrome": {
+    "seriesId": "7621200213801176126",
+    "episode": 1,
+    "nextEpisode": 2,
+    "played": {
+      "time": 0.216288,
+      "width": 1280,
+      "rate": 1
+    },
+    "advanced": {
+      "time": 0.209939,
+      "width": 1280,
+      "rate": 1.25
+    },
+    "handoff": {
+      "readyAtEnd": true,
+      "gapMs": 92
+    },
+    "directRanges": 2,
+    "compatibilityRequests": 0
+  },
+  "homeBrowser": {
+    "hans": {
+      "locale": "zh-CN",
+      "expectedHeading": "热门短剧",
+      "shortDramaCards": 22,
+      "favoritesRequests": 1,
+      "playRecordsRequests": 1,
+      "seasonalRequests": 0,
+      "jsChunkCount": 14,
+      "totalJsBytes": 936686,
+      "largestChunk": {
+        "path": "8918-78dfa63b1a629ec3.js",
+        "bytes": 241343
+      },
+      "pageErrors": []
+    },
+    "hant": {
+      "locale": "zh-TW",
+      "expectedHeading": "熱門短劇",
+      "shortDramaCards": 22,
+      "favoritesRequests": 1,
+      "playRecordsRequests": 1,
+      "seasonalRequests": 0,
+      "jsChunkCount": 15,
+      "totalJsBytes": 2054729,
+      "largestChunk": {
+        "path": "445f981b.ccd72565a1da9599.js",
+        "bytes": 1118043
+      },
+      "pageErrors": []
+    }
+  },
+  "otherContainersUnchanged": 59,
+  "backupBytes": 8329030,
+  "transaction": "/volume5/docker/.lunatv-site-improvements-20261208.Lz1neV"
+}
