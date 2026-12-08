@@ -1,0 +1,38 @@
+{
+  "at": "2026-12-08T12:58:42.662520+00:00",
+  "status": "deployed",
+  "tag": "lunatv:festival-decorations-20261208",
+  "image": "sha256:0cfdaf042a17221536f003abab691e4b42bd11c1098fe2661a93225c867fbe3e",
+  "previousImage": "sha256:fb3114b8bd0e962d25688810acd1eabacba43f02be3937a503e46f9ae7bf98ff",
+  "rollbackTag": "lunatv:rollback-before-festival-decorations-20261208",
+  "composeSha256": "41c872b7ee7613a6158873739eb4d1285665a2c4daf81580be1202e89bb8a94e",
+  "core": "912f7e8ac650281a8c1730dceea21409e0c90199",
+  "source": "193043166b36175f3425a6d14486a2b3075fd6e0",
+  "successiveHealthChecks": 3,
+  "restarts": 0,
+  "live": {
+    "loopback": [86, 71],
+    "publicHttps": [86, 71],
+    "partialMP4": 4,
+    "retiredConversion": 4,
+    "assets": {
+      "chunks/6947.6888f3e492cdb682.js": "5abd2c09a8d9d5064d7e237b245d551f35ce1a822ab01db0bca97f316e74afd4",
+      "chunks/app/play/page-3e8ce81217314b11.js": "57b37c4e2f8adf1bb415721f697b88293a047fab6ac27a0f25c1dfcd91f36ee3"
+    },
+    "festivalSprites": {
+      "/festivals/christmas-corner-sprig.webp": "9e2daf0d0575e6ada840ebc035ea5e825fc0d007b78aa2879c987c877356f75d",
+      "/festivals/cny-lantern-right.webp": "41de722adb118fb1db75913597cb3a92e6f51d450dc0415a155d3c77777666d6"
+    },
+    "seasonalEffectsApi": {
+      "loopbackStatus": 200,
+      "publicHttpsStatus": 200,
+      "festivalsEnabled": true,
+      "festivalMode": "auto",
+      "festivalScope": "all",
+      "uiDecorationLevel": "standard"
+    }
+  },
+  "otherContainersUnchanged": 59,
+  "backupBytes": 8329030,
+  "transaction": "/volume5/docker/.lunatv-festival-decorations-20261208.DzSRvQ"
+}
