@@ -1,0 +1,321 @@
+/* Festival UI Theme Tokens & Keyframes */
+
+html[data-festival]:not([data-festival-suppressed='true']) {
+  --festival-glow: rgba(139, 92, 246, 0.35);
+  --festival-border: rgba(139, 92, 246, 0.35);
+  --festival-soft: rgba(139, 92, 246, 0.12);
+}
+
+/* 1. Christmas (Vibrant Festive Ruby + Golden Highlights; pine lives in botanical sprites) */
+html[data-festival='christmas']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #f87171;
+  --color-brand-500: #dc2626;
+  --color-brand-600: #b91c1c;
+  --color-brand-700: #991b1b;
+  --color-green-300: #fca5a5;
+  --color-green-400: #f87171;
+  --color-green-500: #dc2626;
+  --color-green-600: #b91c1c;
+  --color-green-700: #991b1b;
+  --color-emerald-300: #fcd34d;
+  --color-emerald-400: #fbbf24;
+  --color-emerald-500: #e11d48;
+  --color-emerald-600: #b45309;
+  --festival-glow: rgba(225, 29, 72, 0.34);
+  --festival-border: rgba(217, 119, 6, 0.38);
+  --festival-soft: rgba(220, 38, 38, 0.1);
+}
+
+html.dark[data-festival='christmas']:not([data-festival-suppressed='true']) {
+  --color-emerald-500: #e11d48;
+  --festival-glow: rgba(251, 191, 36, 0.36);
+  --festival-border: rgba(251, 191, 36, 0.42);
+  --festival-soft: rgba(220, 38, 38, 0.15);
+}
+
+/* 2. Spring Festival / CNY (Imperial Vermilion + Lacquer Gold) */
+html[data-festival='spring-festival']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #f87171;
+  --color-brand-500: #dc2626;
+  --color-brand-600: #b91c1c;
+  --color-brand-700: #991b1b;
+  --color-green-300: #fca5a5;
+  --color-green-400: #f87171;
+  --color-green-500: #dc2626;
+  --color-green-600: #b91c1c;
+  --color-green-700: #991b1b;
+  --color-emerald-300: #fde047;
+  --color-emerald-400: #fbbf24;
+  --color-emerald-500: #d97706;
+  --color-emerald-600: #b45309;
+  --festival-glow: rgba(245, 158, 11, 0.42);
+  --festival-border: rgba(245, 158, 11, 0.44);
+  --festival-soft: rgba(220, 38, 38, 0.14);
+}
+
+html.dark[data-festival='spring-festival']:not(
+    [data-festival-suppressed='true']
+  ) {
+  --color-emerald-500: #f59e0b;
+}
+
+/* 3. Lantern Festival (Lantern Tangerine + Honey Amber) */
+html[data-festival='lantern-festival']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #fb923c;
+  --color-brand-500: #ea580c;
+  --color-brand-600: #c2410c;
+  --color-brand-700: #9a3412;
+  --color-green-300: #fdba74;
+  --color-green-400: #fb923c;
+  --color-green-500: #ea580c;
+  --color-green-600: #c2410c;
+  --color-green-700: #9a3412;
+  --color-emerald-300: #fde047;
+  --color-emerald-400: #fbbf24;
+  --color-emerald-500: #f59e0b;
+  --color-emerald-600: #d97706;
+  --festival-glow: rgba(249, 115, 22, 0.4);
+  --festival-border: rgba(251, 191, 36, 0.42);
+  --festival-soft: rgba(249, 115, 22, 0.14);
+}
+
+/* 4. Mid-Autumn Festival (Moonlight Gold + Deep Indigo) */
+html[data-festival='mid-autumn']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #fbbf24;
+  --color-brand-500: #d97706;
+  --color-brand-600: #b45309;
+  --color-brand-700: #92400e;
+  --color-green-300: #fde047;
+  --color-green-400: #fbbf24;
+  --color-green-500: #d97706;
+  --color-green-600: #b45309;
+  --color-green-700: #92400e;
+  --color-emerald-300: #a5b4fc;
+  --color-emerald-400: #818cf8;
+  --color-emerald-500: #4f46e5;
+  --color-emerald-600: #4338ca;
+  --festival-glow: rgba(234, 179, 8, 0.34);
+  --festival-border: rgba(250, 204, 21, 0.38);
+  --festival-soft: rgba(234, 179, 8, 0.13);
+}
+
+html.dark[data-festival='mid-autumn']:not([data-festival-suppressed='true']) {
+  --color-brand-500: #eab308;
+  --color-green-500: #eab308;
+  --color-emerald-500: #6366f1;
+}
+
+/* 5. Dragon Boat Festival (Bamboo Emerald + Jade Teal) */
+html[data-festival='dragon-boat']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #34d399;
+  --color-brand-500: #059669;
+  --color-brand-600: #047857;
+  --color-brand-700: #065f46;
+  --color-green-300: #6ee7b7;
+  --color-green-400: #34d399;
+  --color-green-500: #059669;
+  --color-green-600: #047857;
+  --color-green-700: #065f46;
+  --color-emerald-300: #5eead4;
+  --color-emerald-400: #2dd4bf;
+  --color-emerald-500: #0d9488;
+  --color-emerald-600: #0f766e;
+  --festival-glow: rgba(16, 185, 129, 0.35);
+  --festival-border: rgba(20, 184, 166, 0.38);
+  --festival-soft: rgba(16, 185, 129, 0.13);
+}
+
+html.dark[data-festival='dragon-boat']:not([data-festival-suppressed='true']) {
+  --color-brand-500: #10b981;
+  --color-green-500: #10b981;
+  --color-emerald-500: #14b8a6;
+}
+
+/* 6. Qixi Festival (Celestial Indigo + Rose Nebula) */
+html[data-festival='qixi']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-green-300: #a5b4fc;
+  --color-green-400: #818cf8;
+  --color-green-500: #6366f1;
+  --color-green-600: #4f46e5;
+  --color-green-700: #4338ca;
+  --color-emerald-300: #f9a8d4;
+  --color-emerald-400: #f472b6;
+  --color-emerald-500: #db2777;
+  --color-emerald-600: #be185d;
+  --festival-glow: rgba(244, 114, 182, 0.36);
+  --festival-border: rgba(244, 114, 182, 0.4);
+  --festival-soft: rgba(129, 140, 248, 0.14);
+}
+
+/* 7. Halloween (Pumpkin Ember + Spectral Violet) */
+html[data-festival='halloween']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #fb923c;
+  --color-brand-500: #ea580c;
+  --color-brand-600: #c2410c;
+  --color-brand-700: #9a3412;
+  --color-green-300: #fdba74;
+  --color-green-400: #fb923c;
+  --color-green-500: #ea580c;
+  --color-green-600: #c2410c;
+  --color-green-700: #9a3412;
+  --color-emerald-300: #c084fc;
+  --color-emerald-400: #a855f7;
+  --color-emerald-500: #7c3aed;
+  --color-emerald-600: #6d28d9;
+  --festival-glow: rgba(249, 115, 22, 0.38);
+  --festival-border: rgba(249, 115, 22, 0.42);
+  --festival-soft: rgba(249, 115, 22, 0.14);
+}
+
+html.dark[data-festival='halloween']:not([data-festival-suppressed='true']) {
+  --color-brand-500: #f97316;
+  --color-green-500: #f97316;
+  --color-emerald-500: #9333ea;
+}
+
+/* 8. Valentine's Day (Velvet Rose + Blush Pink) */
+html[data-festival='valentines']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #fb7185;
+  --color-brand-500: #e11d48;
+  --color-brand-600: #be123c;
+  --color-brand-700: #9f1239;
+  --color-green-300: #fda4af;
+  --color-green-400: #fb7185;
+  --color-green-500: #e11d48;
+  --color-green-600: #be123c;
+  --color-green-700: #9f1239;
+  --color-emerald-300: #f9a8d4;
+  --color-emerald-400: #f472b6;
+  --color-emerald-500: #db2777;
+  --color-emerald-600: #be185d;
+  --festival-glow: rgba(244, 63, 94, 0.36);
+  --festival-border: rgba(251, 113, 133, 0.42);
+  --festival-soft: rgba(244, 63, 94, 0.14);
+}
+
+html.dark[data-festival='valentines']:not([data-festival-suppressed='true']) {
+  --color-brand-500: #f43f5e;
+  --color-green-500: #f43f5e;
+  --color-emerald-500: #ec4899;
+}
+
+/* 9. New Year's Day (Champagne Gold + Ice Sapphire) */
+html[data-festival='new-year']:not([data-festival-suppressed='true']) {
+  --color-brand-400: #fbbf24;
+  --color-brand-500: #d97706;
+  --color-brand-600: #b45309;
+  --color-brand-700: #92400e;
+  --color-green-300: #fde047;
+  --color-green-400: #fbbf24;
+  --color-green-500: #d97706;
+  --color-green-600: #b45309;
+  --color-green-700: #92400e;
+  --color-emerald-300: #7dd3fc;
+  --color-emerald-400: #38bdf8;
+  --color-emerald-500: #0284c7;
+  --color-emerald-600: #0369a1;
+  --festival-glow: rgba(245, 158, 11, 0.38);
+  --festival-border: rgba(250, 204, 21, 0.42);
+  --festival-soft: rgba(245, 158, 11, 0.14);
+}
+
+html.dark[data-festival='new-year']:not([data-festival-suppressed='true']) {
+  --color-brand-500: #f59e0b;
+  --color-green-500: #f59e0b;
+  --color-emerald-500: #38bdf8;
+}
+
+/* Subtle festival glow on card hover */
+html[data-festival]:not([data-festival-suppressed='true'])
+  .video-card-hover:hover {
+  box-shadow: 0 10px 26px -6px var(--festival-glow);
+}
+
+/* Christmas snow-frost accent rim on active Sidebar item */
+html[data-festival='christmas']:not([data-festival-suppressed='true'])
+  aside[data-sidebar]
+  a[data-active='true'] {
+  box-shadow: inset 0 1px 0 rgba(220, 38, 38, 0.14);
+}
+
+html.dark[data-festival='christmas']:not([data-festival-suppressed='true'])
+  aside[data-sidebar]
+  a[data-active='true'] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+@keyframes festival-sway-l {
+  0%,
+  100% {
+    transform: rotate(-2.2deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes festival-sway-r {
+  0%,
+  100% {
+    transform: rotate(2.2deg);
+  }
+  50% {
+    transform: rotate(-2.2deg);
+  }
+}
+
+@keyframes festival-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes festival-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.festival-sway-l {
+  transform-origin: 50% 0%;
+  animation: festival-sway-l 4.4s ease-in-out infinite;
+}
+
+.festival-sway-r {
+  transform-origin: 50% 0%;
+  animation: festival-sway-r 4.8s ease-in-out infinite;
+}
+
+.festival-twinkle-a {
+  animation: festival-twinkle 2.2s ease-in-out infinite;
+}
+
+.festival-twinkle-b {
+  animation: festival-twinkle 2.7s ease-in-out 0.9s infinite;
+}
+
+.festival-float {
+  animation: festival-float 5.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festival-sway-l,
+  .festival-sway-r,
+  .festival-twinkle-a,
+  .festival-twinkle-b,
+  .festival-float {
+    animation: none;
+  }
+}

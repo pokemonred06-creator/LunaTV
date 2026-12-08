@@ -34,6 +34,12 @@ import {
   SiteConfig,
   User,
 } from '@/lib/admin.types';
+import {
+  type FestivalMode,
+  FESTIVALS,
+  type FestivalScope,
+  type UiDecorationLevel,
+} from '@/lib/festivals';
 
 import { useLanguage } from '@/components/LanguageProvider';
 
@@ -203,9 +209,7 @@ export default function AdminPage() {
         }
 
         const data = (await res.json().catch(() => null)) as
-          | T
-          | ApiErrorShape
-          | null;
+          T | ApiErrorShape | null;
 
         if (!res.ok) {
           const msg =
@@ -520,8 +524,19 @@ const BaseConfigForm = ({
       enabled: false,
       season: 'auto',
       intensity: 'normal',
+      festivalsEnabled: true,
+      festivalMode: 'auto',
+      festivalScope: 'all',
+      uiDecorationLevel: 'standard',
     };
-    handleChange('SeasonalEffects', { ...current, ...updates });
+    handleChange('SeasonalEffects', {
+      festivalsEnabled: true,
+      festivalMode: 'auto',
+      festivalScope: 'all',
+      uiDecorationLevel: 'standard',
+      ...current,
+      ...updates,
+    });
   };
 
   return (
@@ -691,6 +706,112 @@ const BaseConfigForm = ({
                 {val === 'light' ? '轻柔' : val === 'normal' ? '正常' : '浓密'}
               </button>
             ))}
+          </div>
+        </div>
+      </div>
+
+      <SectionHeader title={`${convert('节日 UI 装饰')} 🎄🧧🏮`} />
+      <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6'>
+        <div className='flex items-center'>
+          <Toggle
+            label={convert('启用中西节日 UI 装饰')}
+            checked={
+              (config.SiteConfig?.SeasonalEffects?.festivalsEnabled ?? true) &&
+              Boolean(config.SiteConfig?.SeasonalEffects?.enabled)
+            }
+            onChange={(v) =>
+              handleSeasonalChange({
+                enabled: v
+                  ? true
+                  : (config.SiteConfig?.SeasonalEffects?.enabled ?? false),
+                festivalsEnabled: v,
+              })
+            }
+          />
+        </div>
+        <div>
+          <label className='block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'>
+            {convert('节日主题 / 预览')}
+          </label>
+          <select
+            value={config.SiteConfig?.SeasonalEffects?.festivalMode || 'auto'}
+            onChange={(e) =>
+              handleSeasonalChange({
+                festivalMode: e.target.value as FestivalMode,
+              })
+            }
+            disabled={
+              !config.SiteConfig?.SeasonalEffects?.enabled ||
+              config.SiteConfig?.SeasonalEffects?.festivalsEnabled === false
+            }
+            className='w-full border rounded-lg px-3 py-2 outline-none dark:bg-gray-700 dark:border-gray-600 dark:text-white disabled:opacity-50'
+          >
+            <option value='auto'>{convert('自动（按中西日历）')}</option>
+            {FESTIVALS.map((festival) => (
+              <option key={festival.id} value={festival.id}>
+                {`${festival.emoji} ${convert(festival.label)}`}
+              </option>
+            ))}
+            <option value='off'>{convert('关闭节日装饰')}</option>
+          </select>
+        </div>
+        <div>
+          <label className='block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'>
+            {convert('节日范围')}
+          </label>
+          <select
+            value={config.SiteConfig?.SeasonalEffects?.festivalScope || 'all'}
+            onChange={(e) =>
+              handleSeasonalChange({
+                festivalScope: e.target.value as FestivalScope,
+              })
+            }
+            disabled={
+              !config.SiteConfig?.SeasonalEffects?.enabled ||
+              config.SiteConfig?.SeasonalEffects?.festivalsEnabled === false ||
+              (config.SiteConfig?.SeasonalEffects?.festivalMode || 'auto') !==
+                'auto'
+            }
+            className='w-full border rounded-lg px-3 py-2 outline-none dark:bg-gray-700 dark:border-gray-600 dark:text-white disabled:opacity-50'
+          >
+            <option value='all'>{convert('中西全部节日')}</option>
+            <option value='chinese'>{convert('仅中国传统与元旦')}</option>
+            <option value='western'>{convert('仅西方与元旦')}</option>
+          </select>
+        </div>
+        <div>
+          <label className='block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'>
+            {convert('装饰强度')}
+          </label>
+          <div className='flex rounded-md shadow-sm'>
+            {(['subtle', 'standard', 'festive'] as UiDecorationLevel[]).map(
+              (val) => (
+                <button
+                  key={val}
+                  onClick={() =>
+                    handleSeasonalChange({ uiDecorationLevel: val })
+                  }
+                  disabled={
+                    !config.SiteConfig?.SeasonalEffects?.enabled ||
+                    config.SiteConfig?.SeasonalEffects?.festivalsEnabled ===
+                      false
+                  }
+                  className={`flex-1 px-3 py-2 text-sm border first:rounded-l-md last:rounded-r-md 
+                    ${
+                      (config.SiteConfig?.SeasonalEffects?.uiDecorationLevel ||
+                        'standard') === val
+                        ? 'bg-blue-50 border-blue-500 text-blue-600 dark:bg-blue-900/40 dark:text-blue-200'
+                        : 'bg-white border-gray-300 text-gray-700 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-300 hover:bg-gray-50'
+                    } disabled:opacity-50`}
+                >
+                  {val === 'subtle'
+                    ? convert('轻雅')
+                    : val === 'standard'
+                      ? convert('标准')
+                      : convert('浓烈')}
+                </button>
+              ),
+            )}
           </div>
         </div>
       </div>

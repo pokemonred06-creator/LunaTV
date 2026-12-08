@@ -1,3 +1,9 @@
+import type {
+  FestivalMode,
+  FestivalScope,
+  UiDecorationLevel,
+} from '@/lib/festivals';
+
 export interface ApiSite {
   key: string;
   name: string;
@@ -48,10 +54,7 @@ export interface SiteConfig {
     | 'cmliussss-cdn-ali';
   DoubanProxy: string;
   DoubanImageProxyType:
-    | 'direct'
-    | 'cmliussss-cdn-tencent'
-    | 'cmliussss-cdn-ali'
-    | 'custom';
+    'direct' | 'cmliussss-cdn-tencent' | 'cmliussss-cdn-ali' | 'custom';
   DoubanImageProxy: string;
   DisableYellowFilter: boolean;
   FluidSearch: boolean;
@@ -62,6 +65,10 @@ export interface SiteConfig {
     enabled: boolean;
     season: 'auto' | 'spring' | 'summer' | 'autumn' | 'winter' | 'off';
     intensity: 'light' | 'normal' | 'heavy';
+    festivalsEnabled?: boolean;
+    festivalMode?: FestivalMode;
+    festivalScope?: FestivalScope;
+    uiDecorationLevel?: UiDecorationLevel;
   };
 }
 

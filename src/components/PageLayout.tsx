@@ -3,6 +3,7 @@
 import { useMobileUi } from '@/lib/use-mobile-ui';
 
 import { BackButton } from './BackButton';
+import { FestivalViewportChrome } from './festivals/FestivalViewportChrome';
 import { LanguageToggle } from './LanguageToggle';
 import MobileBottomNav from './MobileBottomNav';
 import MobileHeader from './MobileHeader';
@@ -58,6 +59,7 @@ const PageLayout = ({ children, activePath = '/' }: PageLayoutProps) => {
 
         {/* --- Content Area --- */}
         <div className='relative flex flex-1 flex-col min-w-0'>
+          <FestivalViewportChrome />
           {/* Desktop Controls (Absolute Top-Right) */}
           {isDesktopMode && (
             <>
@@ -86,9 +88,15 @@ const PageLayout = ({ children, activePath = '/' }: PageLayoutProps) => {
             `}
             style={{
               // Safe area padding for mobile bottom nav
-              marginTop: isDesktopMode ? undefined : 'calc(48px + env(safe-area-inset-top))',
-              paddingLeft: isDesktopMode ? undefined : 'env(safe-area-inset-left, 0px)',
-              paddingRight: isDesktopMode ? undefined : 'env(safe-area-inset-right, 0px)',
+              marginTop: isDesktopMode
+                ? undefined
+                : 'calc(48px + env(safe-area-inset-top))',
+              paddingLeft: isDesktopMode
+                ? undefined
+                : 'env(safe-area-inset-left, 0px)',
+              paddingRight: isDesktopMode
+                ? undefined
+                : 'env(safe-area-inset-right, 0px)',
               paddingBottom: isDesktopMode
                 ? '0px'
                 : 'calc(4rem + env(safe-area-inset-bottom))',

@@ -26,6 +26,8 @@ import { DoubanItem, SearchResult } from '@/lib/types';
 
 import CapsuleSwitch from '@/components/CapsuleSwitch';
 import ContinueWatching from '@/components/ContinueWatching';
+import { FestivalHeroRim } from '@/components/festivals/FestivalHeroRim';
+import { FestivalWelcomeDecor } from '@/components/festivals/FestivalWelcomeDecor';
 import HeroFeaturedBanner from '@/components/HeroFeaturedBanner';
 import { useLanguage } from '@/components/LanguageProvider';
 import PageLayout from '@/components/PageLayout';
@@ -296,8 +298,9 @@ function HomeClient() {
         </div>
 
         <div className='max-w-7xl mx-auto space-y-8'>
-          <div className='rounded-2xl sm:rounded-4xl border border-slate-200/60 bg-white/85 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/60 dark:shadow-black/20'>
-            <div className='px-4 py-5 sm:px-6 sm:py-6'>
+          <div className='relative overflow-hidden rounded-2xl sm:rounded-4xl border border-slate-200/60 bg-white/85 shadow-2xl shadow-slate-900/10 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/60 dark:shadow-black/20'>
+            <FestivalWelcomeDecor />
+            <div className='relative z-10 px-4 py-5 sm:px-6 sm:py-6'>
               <div className='max-w-4xl'>
                 <p className='text-xs font-semibold uppercase tracking-[0.3em] text-emerald-600 dark:text-emerald-300'>
                   {convert('一站聚合')}
@@ -355,7 +358,8 @@ function HomeClient() {
               ) : (
                 // Home View
                 <>
-                  <div className='mb-8 sm:mb-12'>
+                  <div className='relative mb-8 sm:mb-12'>
+                    <FestivalHeroRim />
                     <HeroFeaturedBanner
                       items={featuredItems}
                       loading={heroLoading}

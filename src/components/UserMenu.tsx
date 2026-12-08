@@ -17,7 +17,9 @@ import { createPortal } from 'react-dom';
 import { getAuthInfoFromBrowserCookie } from '@/lib/auth/client';
 import { CURRENT_VERSION } from '@/lib/version';
 import { checkForUpdates, UpdateStatus } from '@/lib/version_check';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 
+import { useOptionalSeasonalEffects } from './SeasonalEffectsProvider';
 import { themeOptions } from './ThemeToggle';
 import { VersionPanel } from './VersionPanel';
 
@@ -47,8 +49,6 @@ const useScrollLock = (isLocked: boolean) => {
     };
   }, [isLocked]);
 };
-
-import { useLocalStorage } from '@/hooks/useLocalStorage';
 
 // --- Types ---
 
@@ -198,6 +198,7 @@ const SettingsModal = ({
   onClose: () => void;
 }) => {
   const { theme, setTheme } = useTheme();
+  const seasonal = useOptionalSeasonalEffects();
 
   // Settings State using robust hook
   const [doubanSource, setDoubanSource] = useLocalStorage(
@@ -390,6 +391,14 @@ const SettingsModal = ({
               checked={debugConsole}
               onChange={setDebugConsole}
             />
+            {seasonal && (
+              <ToggleItem
+                label='节日界面装饰'
+                sub='自动展示中西节日特色界面装饰'
+                checked={!seasonal.userFestivalOptOut}
+                onChange={(enabled) => seasonal.setUserFestivalOptOut(!enabled)}
+              />
+            )}
           </section>
         </div>
         <div className='p-4 border-t dark:border-gray-800 text-center text-xs text-gray-400'>

@@ -76,6 +76,26 @@ const configSchema = z
               'off',
             ]),
             intensity: z.enum(['light', 'normal', 'heavy']),
+            festivalsEnabled: z.boolean().optional(),
+            festivalMode: z
+              .enum([
+                'auto',
+                'christmas',
+                'spring-festival',
+                'lantern-festival',
+                'mid-autumn',
+                'dragon-boat',
+                'qixi',
+                'halloween',
+                'valentines',
+                'new-year',
+                'off',
+              ])
+              .optional(),
+            festivalScope: z.enum(['all', 'chinese', 'western']).optional(),
+            uiDecorationLevel: z
+              .enum(['subtle', 'standard', 'festive'])
+              .optional(),
           })
           .optional(),
       })

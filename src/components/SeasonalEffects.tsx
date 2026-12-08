@@ -4,12 +4,15 @@ import { usePathname } from 'next/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import type { FestivalDefinition, UiDecorationLevel } from '@/lib/festivals';
+
 import {
   createRenderer,
   QualityManager,
 } from '@/effects/renderer/selectRenderer';
 import { Renderer, RenderState } from '@/effects/renderer/types';
 
+import { FestivalAmbientCanvas } from './festivals/FestivalAmbientCanvas';
 import MagicalButterfly from './MagicalButterfly';
 import PhysicsSnow from './PhysicsSnow';
 import {
@@ -45,6 +48,8 @@ interface SeasonalEffectsProps {
   intensity?: Intensity;
   disableMobile?: boolean;
   enabled?: boolean;
+  activeFestival?: FestivalDefinition | null;
+  decorationLevel?: UiDecorationLevel;
   backgroundImageUrl?: string;
 }
 
@@ -85,6 +90,8 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
   season = 'auto',
   intensity = 'normal',
   enabled = true,
+  activeFestival = null,
+  decorationLevel = 'standard',
   backgroundImageUrl,
 }) => {
   const [mounted, setMounted] = useState(false);
@@ -158,6 +165,12 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     setForceCanvas(mobile);
   }, []);
 
+  const showFestivalCanvas =
+    Boolean(activeFestival) &&
+    decorationLevel !== 'subtle' &&
+    !prefersReduced &&
+    !isPlayerPage;
+
   const resolvedSeason: ActiveSeason | 'off' = useMemo(() => {
     if (!mounted || prefersReduced || isPlayerPage || !enabled) return 'off';
     if (season === 'auto') return getCurrentSeason();
@@ -166,7 +179,7 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     return 'off';
   }, [season, mounted, prefersReduced, isPlayerPage, enabled]);
 
-  const shouldRun = resolvedSeason === 'summer';
+  const shouldRun = !showFestivalCanvas && resolvedSeason === 'summer';
 
   // -- Configuration Hook --
   const CONFIG = useMemo<SummerPhysicsConfig>(() => {
@@ -484,7 +497,8 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     }
   }, [rect]);
 
-  if (!enabled || !mounted || resolvedSeason === 'off') return null;
+  if (!enabled || !mounted || prefersReduced || isPlayerPage) return null;
+  if (resolvedSeason === 'off' && !showFestivalCanvas) return null;
 
   // Seasonal atmosphere tint colours — very subtle overlays that deepen immersion.
   const ATMOSPHERE: Record<string, string> = {
@@ -493,7 +507,9 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
     autumn: 'rgba(180, 83,   9, 0.040)', // warm amber
     winter: 'rgba(186, 220, 255, 0.040)', // cool ice blue
   };
-  const atmosphereColor = ATMOSPHERE[resolvedSeason] ?? 'transparent';
+  const atmosphereColor = showFestivalCanvas
+    ? 'transparent'
+    : (ATMOSPHERE[resolvedSeason] ?? 'transparent');
 
   return createPortal(
     <div
@@ -519,42 +535,61 @@ export const SeasonalEffects: React.FC<SeasonalEffectsProps> = ({
         }}
       />
 
-      {resolvedSeason === 'summer' && (
-        <canvas
-          ref={canvasRef}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            opacity: 0,
-            animation: 'se-fadein 0.9s ease forwards',
-          }}
-        />
-      )}
+      {showFestivalCanvas && activeFestival ? (
+        <>
+          {activeFestival.layersWinterSnow && (
+            <PhysicsSnow mode='winter' count={CONFIG.MAX_DROPS} />
+          )}
+          <FestivalAmbientCanvas
+            festivalId={activeFestival.id}
+            intensity={intensity}
+            isMobile={isMobile}
+          />
+        </>
+      ) : (
+        <>
+          {resolvedSeason === 'summer' && (
+            <canvas
+              ref={canvasRef}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                opacity: 0,
+                animation: 'se-fadein 0.9s ease forwards',
+              }}
+            />
+          )}
 
-      {resolvedSeason !== 'summer' && (
-        <PhysicsSnow
-          mode={resolvedSeason as 'spring' | 'autumn' | 'winter'}
-          count={CONFIG.MAX_DROPS}
-        />
-      )}
+          {resolvedSeason !== 'summer' && (
+            <PhysicsSnow
+              mode={resolvedSeason as 'spring' | 'autumn' | 'winter'}
+              count={CONFIG.MAX_DROPS}
+            />
+          )}
 
-      {resolvedSeason === 'spring' && (
-        <MagicalButterfly
-          count={
-            isMobile
-              ? Math.min(
-                  2,
-                  intensity === 'heavy' ? 6 : intensity === 'normal' ? 4 : 2,
-                )
-              : intensity === 'heavy'
-                ? 6
-                : intensity === 'normal'
-                  ? 4
-                  : 2
-          }
-        />
+          {resolvedSeason === 'spring' && (
+            <MagicalButterfly
+              count={
+                isMobile
+                  ? Math.min(
+                      2,
+                      intensity === 'heavy'
+                        ? 6
+                        : intensity === 'normal'
+                          ? 4
+                          : 2,
+                    )
+                  : intensity === 'heavy'
+                    ? 6
+                    : intensity === 'normal'
+                      ? 4
+                      : 2
+              }
+            />
+          )}
+        </>
       )}
     </div>,
     document.body,

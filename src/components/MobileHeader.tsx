@@ -3,6 +3,7 @@
 import Link from 'next/link';
 
 import { BackButton } from './BackButton';
+import { FestivalLogoOrnament } from './festivals/FestivalLogoOrnament';
 import { LanguageToggle } from './LanguageToggle';
 import { useSite } from './SiteProvider';
 import { ThemeToggle } from './ThemeToggle';
@@ -21,7 +22,11 @@ const MobileHeader = ({
   return (
     <header
       className={`${forced ? 'block' : 'md:hidden'} fixed top-0 left-0 right-0 z-999 w-full bg-white/60 dark:bg-slate-950/65 backdrop-blur-2xl border-b border-slate-200/40 dark:border-slate-800/40 shadow-xs`}
-      style={{paddingTop:'env(safe-area-inset-top, 0px)',paddingLeft:'env(safe-area-inset-left, 0px)',paddingRight:'env(safe-area-inset-right, 0px)'}}
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+      }}
     >
       <div className='h-12 flex items-center justify-between px-4'>
         {/* 左侧：搜索按钮、返回按钮和设置按钮 */}
@@ -57,15 +62,19 @@ const MobileHeader = ({
       </div>
 
       {/* 中间：Logo（绝对居中） */}
-      <div className='absolute left-1/2 -translate-x-1/2 -translate-y-1/2' style={{top:'calc(24px + env(safe-area-inset-top, 0px))'}}>
+      <div
+        className='absolute left-1/2 -translate-x-1/2 -translate-y-1/2'
+        style={{ top: 'calc(24px + env(safe-area-inset-top, 0px))' }}
+      >
         <Link
           href='/'
           className='flex items-center gap-1.5 select-none hover:opacity-90 transition-opacity'
         >
-          <div className='w-6 h-6 rounded-md bg-gradient-to-br from-brand-500 to-emerald-500 flex items-center justify-center shadow-md shadow-brand-500/20'>
+          <div className='relative w-6 h-6 rounded-md bg-gradient-to-br from-brand-500 to-emerald-500 flex items-center justify-center shadow-md shadow-brand-500/20'>
             <span className='text-white text-[11px] font-black'>
               {siteName?.charAt(0)?.toUpperCase() ?? 'L'}
             </span>
+            <FestivalLogoOrnament size='sm' />
           </div>
           <span className='text-base font-black bg-gradient-to-r from-brand-600 to-emerald-500 dark:from-brand-400 dark:to-emerald-300 bg-clip-text text-transparent tracking-tight'>
             {siteName}

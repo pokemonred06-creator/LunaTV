@@ -4,11 +4,15 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 import { getConfig } from '@/lib/config';
+import { resolveActiveFestival } from '@/lib/festivals';
 
 import { DebugConsole } from '../components/DebugConsole';
 import { GlobalErrorIndicator } from '../components/GlobalErrorIndicator';
 import { LanguageProvider } from '../components/LanguageProvider';
-import { SeasonalEffectsProvider } from '../components/SeasonalEffectsProvider';
+import {
+  SeasonalEffectsInitialConfig,
+  SeasonalEffectsProvider,
+} from '../components/SeasonalEffectsProvider';
 import { SiteProvider } from '../components/SiteProvider';
 import { ThemeProvider } from '../components/ThemeProvider';
 
@@ -53,14 +57,14 @@ export default async function RootLayout({
   let disableYellowFilter =
     process.env.NEXT_PUBLIC_DISABLE_YELLOW_FILTER === 'true';
   let fluidSearch = process.env.NEXT_PUBLIC_FLUID_SEARCH !== 'false';
-  let seasonalEffects: {
-    enabled: boolean;
-    season: 'auto' | 'spring' | 'summer' | 'autumn' | 'winter' | 'off';
-    intensity: 'light' | 'normal' | 'heavy';
-  } = {
+  let seasonalEffects: SeasonalEffectsInitialConfig = {
     enabled: false,
     season: 'auto',
     intensity: 'normal',
+    festivalsEnabled: true,
+    festivalMode: 'auto',
+    festivalScope: 'all',
+    uiDecorationLevel: 'standard',
   };
   let customCategories = [] as {
     name: string;
@@ -90,9 +94,19 @@ export default async function RootLayout({
     }));
     fluidSearch = config.SiteConfig.FluidSearch;
     if (config.SiteConfig.SeasonalEffects) {
-      seasonalEffects = config.SiteConfig.SeasonalEffects;
+      seasonalEffects = {
+        ...seasonalEffects,
+        ...config.SiteConfig.SeasonalEffects,
+      };
     }
   }
+
+  const initialFestival = resolveActiveFestival({
+    enabled: seasonalEffects.enabled,
+    festivalsEnabled: seasonalEffects.festivalsEnabled,
+    mode: seasonalEffects.festivalMode,
+    scope: seasonalEffects.festivalScope,
+  });
 
   // 将运行时配置注入到全局 window 对象，供客户端在运行时读取
   const runtimeConfig = {
@@ -107,7 +121,11 @@ export default async function RootLayout({
   };
 
   return (
-    <html lang='zh-CN' suppressHydrationWarning>
+    <html
+      lang='zh-CN'
+      data-festival={initialFestival?.id}
+      suppressHydrationWarning
+    >
       <head>
         <meta
           name='viewport'

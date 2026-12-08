@@ -11,6 +11,7 @@ function shouldSkipAuth(pathname: string): boolean {
     '/robots.txt',
     '/manifest.json',
     '/icons/',
+    '/festivals/',
     '/logo.png',
     '/screenshot.png',
     '/login',

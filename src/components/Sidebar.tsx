@@ -24,6 +24,11 @@ import {
   useState,
 } from 'react';
 
+import { FestivalLogoOrnament } from './festivals/FestivalLogoOrnament';
+import {
+  FestivalSidebarDivider,
+  FestivalSidebarFooter,
+} from './festivals/FestivalSidebarAccent';
 import { useLanguage } from './LanguageProvider';
 import ShortDramaIcon from './ShortDramaIcon';
 import { useSite } from './SiteProvider';
@@ -47,8 +52,9 @@ const Logo = () => {
       href='/'
       className='flex items-center gap-2 select-none hover:opacity-90 transition-opacity duration-200'
     >
-      <div className='w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-brand-500/25'>
+      <div className='relative w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-brand-500/25'>
         <span className='text-white text-base font-black'>{initial}</span>
+        <FestivalLogoOrnament size='md' />
       </div>
       <span className='text-xl font-black bg-gradient-to-r from-brand-600 to-emerald-500 dark:from-brand-400 dark:to-emerald-300 bg-clip-text text-transparent tracking-tight'>
         {siteName}
@@ -221,11 +227,12 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
                 <div className='absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1.5'>
                   <Link
                     href='/'
-                    className='w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-brand-500/25 hover:scale-105 transition-transform duration-200'
+                    className='relative w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-brand-500/25 hover:scale-105 transition-transform duration-200'
                   >
                     <span className='text-white text-base font-black'>
                       {siteName?.charAt(0)?.toUpperCase() ?? 'L'}
                     </span>
+                    <FestivalLogoOrnament size='md' />
                   </Link>
                   <button
                     onClick={handleToggle}
@@ -320,7 +327,7 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
               </Link>
             </nav>
 
-            <div className='h-[1px] mx-4 my-3 bg-gray-200/50 dark:bg-gray-800/50' />
+            <FestivalSidebarDivider />
 
             {/* 菜单项 */}
             <div className='flex-1 overflow-y-auto px-2 space-y-1.5'>
@@ -367,7 +374,9 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
                       </div>
                       {!isCollapsed && (
                         <span className='text-sm whitespace-nowrap transition-opacity duration-200'>
-                          {item.href === '/short-drama' ? item.label : convert(item.label)}
+                          {item.href === '/short-drama'
+                            ? item.label
+                            : convert(item.label)}
                         </span>
                       )}
                     </Link>
@@ -375,6 +384,7 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
                 })}
               </div>
             </div>
+            <FestivalSidebarFooter isCollapsed={isCollapsed} />
           </div>
         </aside>
         <div
