@@ -1,0 +1,47 @@
+{
+  "at": "2026-12-09T02:55:36.063051+00:00",
+  "status": "deployed",
+  "tag": "lunatv:hongguo-search-coverage-20261209",
+  "image": "sha256:bef8d47f3c61a2c7ca0d24bd11060fb97ecdc93ac5cf58039bd62441155f63ca",
+  "previousImage": "sha256:85056b45dd1d59361bce8cac6eaf47c69676c40daf8963231abfff267549fb4a",
+  "rollbackTag": "lunatv:rollback-before-hongguo-search-coverage-20261209",
+  "composeSha256": "1e6877e84dd0e78629be51a78cc9e9bd84b30757b985627dd8b28e6f43f94a9d",
+  "core": "912f7e8ac650281a8c1730dceea21409e0c90199",
+  "source": "a7038aa4c567be6ba84d50ddf3a6f39590e2200e",
+  "successiveHealthChecks": 3,
+  "restarts": 0,
+  "live": {
+    "loopback": [86, 71],
+    "publicHttps": [86, 71],
+    "partialMP4": 4,
+    "retiredConversion": 4,
+    "adminVerified": true,
+    "playerRoutesUnblocked": ["/play", "/live"],
+    "hongguoSearch": {
+      "loopbackCount": 84,
+      "loopbackPage2Count": 20,
+      "publicHttpsCount": 94,
+      "publicHttpsPage2Count": 20,
+      "suggestionMatched": true
+    },
+    "assets": {
+      "chunks/6947.6888f3e492cdb682.js": "5abd2c09a8d9d5064d7e237b245d551f35ce1a822ab01db0bca97f316e74afd4",
+      "chunks/app/play/page-6c2bc9c66e0d303e.js": "38a445dd63961ba888c763e1e7eb18818c47f4d1451f5ce360a9522579e57674"
+    },
+    "festivalSprites": {
+      "/festivals/christmas-corner-sprig.webp": "9e2daf0d0575e6ada840ebc035ea5e825fc0d007b78aa2879c987c877356f75d",
+      "/festivals/cny-lantern-right.webp": "41de722adb118fb1db75913597cb3a92e6f51d450dc0415a155d3c77777666d6"
+    },
+    "seasonalEffectsApi": {
+      "loopbackStatus": 200,
+      "publicHttpsStatus": 200,
+      "festivalsEnabled": true,
+      "festivalMode": "auto",
+      "festivalScope": "all",
+      "uiDecorationLevel": "festive"
+    }
+  },
+  "otherContainersUnchanged": 59,
+  "backupBytes": 8329030,
+  "transaction": "/volume5/docker/.lunatv-hongguo-search-coverage-20261209.0KEXHu"
+}
