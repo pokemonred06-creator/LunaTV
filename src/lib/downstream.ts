@@ -216,6 +216,7 @@ async function searchWithCache(
 
 export interface SearchOptions {
   signal?: AbortSignal;
+  onHongguoPageMeta?: (meta: { hasMore: boolean; nextCursor?: string }) => void;
 }
 
 export async function searchFromApi(
@@ -233,7 +234,12 @@ export async function searchFromApi(
     hongguoEnabled()
   ) {
     const { searchHongguo } = await import('./hongguo');
-    return searchHongguo(query, options);
+    return options?.onHongguoPageMeta
+      ? searchHongguo(query, {
+          signal: options.signal,
+          onPageMeta: options.onHongguoPageMeta,
+        })
+      : searchHongguo(query, options);
   }
   try {
     const apiBaseUrl = apiSite.api;
@@ -357,8 +363,14 @@ export async function getDetailFromApi(
 
   // Check Cache First
   const cached = await getCachedDetail(apiSite.key, id);
-  if (cached && cached.status === 'ok' && cached.data.length > 0 &&
-      (!hasYouzhiShortDramaCategories(apiSite.api) || apiSite.detail || cached.data[0].is_short_drama !== undefined)) {
+  if (
+    cached &&
+    cached.status === 'ok' &&
+    cached.data.length > 0 &&
+    (!hasYouzhiShortDramaCategories(apiSite.api) ||
+      apiSite.detail ||
+      cached.data[0].is_short_drama !== undefined)
+  ) {
     return cached.data[0];
   }
 
@@ -464,9 +476,11 @@ export async function getDetailFromApi(
         : 'unknown',
       desc: cleanHtmlTags(videoDetail.vod_content),
       type_name: videoDetail.type_name,
-      ...(hasYouzhiShortDramaCategories(apiSite.api) ? {
-        is_short_drama: isYouzhiShortDramaCategory(videoDetail.type_id),
-      } : {}),
+      ...(hasYouzhiShortDramaCategories(apiSite.api)
+        ? {
+            is_short_drama: isYouzhiShortDramaCategory(videoDetail.type_id),
+          }
+        : {}),
       douban_id: videoDetail.vod_douban_id,
     };
 

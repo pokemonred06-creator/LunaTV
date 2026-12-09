@@ -6,6 +6,12 @@ import { getAuthInfoFromCookie } from '@/lib/auth/server';
 import { isOwnerUsername } from '@/lib/auth/shared';
 import { getAvailableApiSites, getConfig } from '@/lib/config';
 import { searchFromApi } from '@/lib/downstream';
+import { browseHongguo, HongguoError } from '@/lib/hongguo';
+import {
+  HONGGUO_API,
+  HONGGUO_SOURCE_KEY,
+  hongguoEnabled,
+} from '@/lib/hongguo-source';
 import {
   isShortDramaSearchResult,
   SHORT_DRAMA_SEARCH_SCOPE,
@@ -42,6 +48,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const rawQuery = searchParams.get('q');
   const shortDramaOnly = searchParams.get('scope') === SHORT_DRAMA_SEARCH_SCOPE;
+  const cursor = searchParams.get('cursor')?.trim() || undefined;
 
   // Trim first to prevent whitespace padding attacks
   const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
@@ -95,6 +102,51 @@ export async function GET(request: NextRequest) {
   // Bound fan-out without silently omitting the configured short-drama providers.
   const apiSites = rawApiSites.slice(0, 50);
 
+  if (shortDramaOnly && cursor) {
+    const canSearchHongguo =
+      hongguoEnabled() &&
+      apiSites.some(
+        (site) => site.key === HONGGUO_SOURCE_KEY && site.api === HONGGUO_API,
+      );
+    if (!canSearchHongguo) {
+      return NextResponse.json(
+        { results: [], hasMore: false },
+        { headers: NO_CACHE_HEADERS },
+      );
+    }
+    try {
+      const page = await browseHongguo({
+        query: convertedQuery,
+        cursor,
+        signal: request.signal,
+      });
+      const results = applyFilter
+        ? page.results.filter((item) => !shouldFilterItem(item))
+        : page.results;
+      return NextResponse.json(
+        {
+          results,
+          hasMore: page.hasMore,
+          ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+        },
+        { headers: NO_CACHE_HEADERS },
+      );
+    } catch (error) {
+      if (error instanceof HongguoError) {
+        return NextResponse.json(
+          { error: error.message },
+          { status: error.status, headers: NO_CACHE_HEADERS },
+        );
+      }
+      return NextResponse.json(
+        { error: 'Search failed' },
+        { status: 502, headers: NO_CACHE_HEADERS },
+      );
+    }
+  }
+
+  let hongguoPageMeta: { hasMore: boolean; nextCursor?: string } | undefined;
+
   // 7. CONCURRENT SEARCH EXECUTION
   const searchPromises = apiSites.map(async (site) => {
     const controller = new AbortController();
@@ -103,8 +155,21 @@ export async function GET(request: NextRequest) {
     if (request.signal.aborted) controller.abort();
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
+      const isHongguoPagedQuery =
+        shortDramaOnly &&
+        site.key === HONGGUO_SOURCE_KEY &&
+        site.api === HONGGUO_API;
       const results = await Promise.race([
-        searchFromApi(site, convertedQuery, { signal: controller.signal }),
+        searchFromApi(site, convertedQuery, {
+          signal: controller.signal,
+          ...(isHongguoPagedQuery
+            ? {
+                onHongguoPageMeta: (meta) => {
+                  hongguoPageMeta = meta;
+                },
+              }
+            : {}),
+        }),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
             controller.abort();
@@ -140,7 +205,17 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json(
-      { results: flattenedResults },
+      {
+        results: flattenedResults,
+        ...(hongguoPageMeta
+          ? {
+              hasMore: hongguoPageMeta.hasMore,
+              ...(hongguoPageMeta.nextCursor
+                ? { nextCursor: hongguoPageMeta.nextCursor }
+                : {}),
+            }
+          : {}),
+      },
       { headers: NO_CACHE_HEADERS },
     );
   } catch (error) {

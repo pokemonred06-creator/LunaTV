@@ -19,6 +19,12 @@ import {
   getSearchHistory,
   subscribeToDataUpdates,
 } from '@/lib/db.client';
+import {
+  aggregateSearchResults,
+  computeAggregatedGroupStats,
+  getDisplayEpisodeCount,
+  isSeriesSearchResult,
+} from '@/lib/search-aggregation';
 import { SearchResult } from '@/lib/types';
 
 import PageLayout from '@/components/PageLayout';
@@ -111,54 +117,6 @@ function SearchPageClient() {
 
   // --- HELPERS ---
 
-  // Generate strict, unique keys for aggregation
-  const safeKeyGen = (item: SearchResult) => {
-    const title = (item.title || '').trim().toLowerCase();
-    const year = (item.year || 'unknown').trim();
-    const epLen = Array.isArray(item.episodes) ? item.episodes.length : 0;
-    const type = epLen === 1 ? 'movie' : 'tv';
-    return `${title}-${year}-${type}`;
-  };
-
-  const computeGroupStats = (group: SearchResult[]) => {
-    const episodes = (() => {
-      const countMap = new Map<number, number>();
-      group.forEach((g) => {
-        const len = Array.isArray(g.episodes) ? g.episodes.length : 0;
-        if (len > 0) countMap.set(len, (countMap.get(len) || 0) + 1);
-      });
-      let max = 0;
-      let res = 0;
-      countMap.forEach((v, k) => {
-        if (v > max) {
-          max = v;
-          res = k;
-        }
-      });
-      return res;
-    })();
-    const source_names = Array.from(
-      new Set(group.map((g) => g.source_name).filter(Boolean)),
-    ) as string[];
-    const douban_id = (() => {
-      const countMap = new Map<number, number>();
-      group.forEach((g) => {
-        if (g.douban_id && g.douban_id > 0)
-          countMap.set(g.douban_id, (countMap.get(g.douban_id) || 0) + 1);
-      });
-      let max = 0;
-      let res: number | undefined;
-      countMap.forEach((v, k) => {
-        if (v > max) {
-          max = v;
-          res = k;
-        }
-      });
-      return res;
-    })();
-    return { episodes, source_names, douban_id };
-  };
-
   // Safe Year Parsing
   const toYearNum = (y: string) => {
     const n = parseInt(String(y), 10);
@@ -205,24 +163,14 @@ function SearchPageClient() {
 
   // --- MEMOIZED CALCULATIONS ---
 
-  const aggregatedResults = useMemo(() => {
-    const map = new Map<string, SearchResult[]>();
-    const keyOrder: string[] = [];
-    searchResults.forEach((item) => {
-      const key = safeKeyGen(item);
-      const arr = map.get(key) || [];
-      if (arr.length === 0) keyOrder.push(key);
-      arr.push(item);
-      map.set(key, arr);
-    });
-    return keyOrder.map(
-      (key) => [key, map.get(key)!] as [string, SearchResult[]],
-    );
-  }, [searchResults]);
+  const aggregatedResults = useMemo(
+    () => aggregateSearchResults(searchResults),
+    [searchResults],
+  );
 
   useEffect(() => {
     aggregatedResults.forEach(([mapKey, group]) => {
-      const stats = computeGroupStats(group);
+      const stats = computeAggregatedGroupStats(group);
       const prev = groupStatsRef.current.get(mapKey);
       if (!prev) {
         groupStatsRef.current.set(mapKey, stats);
@@ -234,8 +182,7 @@ function SearchPageClient() {
           handle.setEpisodes(stats.episodes);
         const prevNames = (prev.source_names || []).join('|');
         const nextNames = (stats.source_names || []).join('|');
-        if (prevNames !== nextNames)
-          handle.setSourceNames(stats.source_names);
+        if (prevNames !== nextNames) handle.setSourceNames(stats.source_names);
         if (prev.douban_id !== stats.douban_id)
           handle.setDoubanId(stats.douban_id);
         groupStatsRef.current.set(mapKey, stats);
@@ -252,7 +199,9 @@ function SearchPageClient() {
       if (item.source && item.source_name)
         sourcesSet.set(item.source, item.source_name);
       if (item.title) titlesSet.add(item.title);
-      if (item.year) yearsSet.add(item.year);
+      yearsSet.add(
+        item.year && item.year !== 'unknown' ? item.year : 'unknown',
+      );
     });
 
     const sourceOptions = [
@@ -295,7 +244,11 @@ function SearchPageClient() {
     const filtered = searchResults.filter((item) => {
       if (source !== 'all' && item.source !== source) return false;
       if (title !== 'all' && item.title !== title) return false;
-      if (year !== 'all' && item.year !== year) return false;
+      if (year !== 'all') {
+        const itemYear =
+          item.year && item.year !== 'unknown' ? item.year : 'unknown';
+        if (itemYear !== year) return false;
+      }
       return true;
     });
 
@@ -319,7 +272,7 @@ function SearchPageClient() {
     const { source, title, year, yearOrder } = filterAgg;
     const filtered = aggregatedResults.filter(([_, group]) => {
       const gTitle = group[0]?.title ?? '';
-      const gYear = group[0]?.year ?? 'unknown';
+      const gYear = computeAggregatedGroupStats(group).year;
       const hasSource =
         source === 'all' ? true : group.some((item) => item.source === source);
       if (!hasSource) return false;
@@ -332,8 +285,8 @@ function SearchPageClient() {
 
     const q = activeQuery;
     return filtered.sort((a, b) => {
-      const aYear = a[1][0].year;
-      const bYear = b[1][0].year;
+      const aYear = computeAggregatedGroupStats(a[1]).year;
+      const bYear = computeAggregatedGroupStats(b[1]).year;
       const yearComp = compareYear(aYear, bYear, yearOrder);
       if (yearComp !== 0) return yearComp;
       const aExactMatch = a[1][0].title === q;
@@ -797,10 +750,15 @@ function SearchPageClient() {
                     ? filteredAggResults.map(([mapKey, group]) => {
                         const title = group[0]?.title || '';
                         const poster = group[0]?.poster || '';
-                        const year = group[0]?.year || 'unknown';
-                        const { episodes, source_names, douban_id } =
-                          computeGroupStats(group);
-                        const type = episodes === 1 ? 'movie' : 'tv';
+                        const {
+                          episodes,
+                          source_names,
+                          douban_id,
+                          year,
+                          type,
+                          source,
+                          id,
+                        } = computeAggregatedGroupStats(group);
 
                         return (
                           <div key={`agg-${mapKey}`} className='w-full'>
@@ -812,6 +770,8 @@ function SearchPageClient() {
                                   groupRefs.current.delete(mapKey);
                                 }
                               }}
+                              id={id}
+                              source={source}
                               from='search'
                               isAggregate={true}
                               title={title}
@@ -832,9 +792,10 @@ function SearchPageClient() {
                         );
                       })
                     : filteredAllResults.map((item) => {
-                        const epLen = Array.isArray(item.episodes)
-                          ? item.episodes.length
-                          : 0;
+                        const epCount = getDisplayEpisodeCount(item);
+                        const cardType = isSeriesSearchResult(item)
+                          ? 'tv'
+                          : 'movie';
                         return (
                           <div
                             key={`all-${item.source}-${item.id}`}
@@ -844,7 +805,7 @@ function SearchPageClient() {
                               id={item.id}
                               title={item.title}
                               poster={item.poster}
-                              episodes={epLen}
+                              episodes={epCount}
                               source={item.source}
                               source_name={item.source_name}
                               douban_id={item.douban_id}
@@ -855,7 +816,7 @@ function SearchPageClient() {
                               }
                               year={item.year}
                               from='search'
-                              type={epLen > 1 ? 'tv' : 'movie'}
+                              type={cardType}
                               desc={item.desc}
                             />
                           </div>
